@@ -36,6 +36,21 @@ function startOfUtcDay(date: Date): Date {
 }
 
 export function getWaiverStatus(rows: WaiverRow[], now = new Date(), requiredPersonIds: string[] = []): WaiverStatusDetails {
+  const requiredIds = [...new Set(requiredPersonIds)];
+  if (requiredIds.length > 1) {
+    // Related caregivers can sign separate originals for different children.
+    // Each child still needs their own current, signed coverage.
+    const children = requiredIds.map(id => getWaiverStatus(rows, now, [id]));
+    if (children.some(child => child.status === 'required')) {
+      return { status: 'required', signedAt: null, expiresAt: null, daysUntilExpiration: null };
+    }
+    const signedAt = children.map(child => child.signedAt!).sort().at(-1)!;
+    const expiresAt = children.flatMap(child => child.expiresAt ? [child.expiresAt] : []).sort()[0] ?? null;
+    const daysUntilExpiration = expiresAt
+      ? Math.floor((startOfUtcDay(new Date(expiresAt)).getTime() - startOfUtcDay(now).getTime()) / (24 * 60 * 60 * 1000))
+      : null;
+    return { status: children.some(child => child.status === 'expired') ? 'expired' : 'completed', signedAt, expiresAt, daysUntilExpiration };
+  }
   const latest = [...rows]
     .filter(row => row.waiver_version === WAIVER_VERSION && requiredPersonIds.every(id => row.covered_person_ids?.includes(id)))
     .map((row) => {

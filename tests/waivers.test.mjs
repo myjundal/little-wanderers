@@ -31,6 +31,37 @@ test('explicit non-expiring records stay completed without renewal dates and sti
   assert.equal(waivers.getWaiverStatus([{ ...signed, waiver_expires_at: null }], later).status, 'expired');
 });
 
+test('separate caregiver waivers cover a combined family without changing signed child lists', () => {
+  const grandmother = { ...signed, covered_person_ids: ['diana', 'isabel', 'stella'] };
+  const father = { ...signed, signed_at: '2026-10-29T12:00:00Z', waiver_expires_at: '2027-01-27T12:00:00Z', covered_person_ids: ['otto'] };
+  const rows = [grandmother, father];
+  const original = structuredClone(rows);
+  const required = ['diana', 'isabel', 'stella', 'otto'];
+  const result = waivers.getWaiverStatus(rows, new Date('2026-11-28T12:00:00Z'), required);
+  assert.equal(result.status, 'completed');
+  assert.equal(result.signedAt, '2026-10-29T12:00:00.000Z');
+  assert.equal(result.expiresAt, '2027-01-26T12:00:00.000Z');
+  assert.equal(result.daysUntilExpiration, 59);
+  assert.deepEqual(rows, original);
+  assert.equal(waivers.getWaiverStatus(rows, new Date('2027-01-26T12:00:00Z'), required).status, 'expired');
+  assert.equal(waivers.getWaiverStatus(rows, new Date('2026-11-28'), [...required, 'unsigned']).status, 'required');
+  for (const invalid of [{ ...father, waiver_version: 'old' }, { ...father, signed_at: '2099-01-01' }]) {
+    assert.equal(waivers.getWaiverStatus([grandmother, invalid], new Date('2026-11-28'), required).status, 'required');
+  }
+});
+
+test('combined coverage respects permanent records and each child renewal independently', () => {
+  const permanent = { ...signed, covered_person_ids: ['first'], waiver_expires_at: 'infinity' };
+  const second = { ...signed, covered_person_ids: ['second'] };
+  assert.equal(waivers.getWaiverStatus([permanent, second], new Date('2026-11-28'), ['first', 'second']).expiresAt, '2027-01-26T12:00:00.000Z');
+  const renewed = { ...second, signed_at: '2027-01-26T12:00:00Z', waiver_expires_at: '2027-04-26T12:00:00Z' };
+  assert.equal(waivers.getWaiverStatus([permanent, second, renewed], new Date('2027-01-26T12:00:00Z'), ['first', 'second']).status, 'completed');
+  const allPermanent = waivers.getWaiverStatus([permanent, { ...second, waiver_expires_at: 'infinity' }], new Date('2036-11-28'), ['first', 'second']);
+  assert.equal(allPermanent.status, 'completed');
+  assert.equal(allPermanent.expiresAt, null);
+  assert.equal(allPermanent.daysUntilExpiration, null);
+});
+
 function harness({ user = { id: 'guardian', email: 'parent@example.test' }, role = 'primary_caregiver', saveError = null, readError = null, birthdate = '2023-01-01' } = {}) {
   const writes = [];
   const children = [{ id: 'child', first_name: 'Child', last_name: 'Family', role: 'child', birthdate }];
