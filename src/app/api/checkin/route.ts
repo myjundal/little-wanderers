@@ -1,3 +1,4 @@
+import { checkInFamily } from '@/lib/family-checkin';
 import { readInfantSiblingAdmission } from '@/lib/infant-sibling-admission';
 import { squareEnvironment } from '@/lib/square-client';
 import { reconcileOpenPlayPayments } from '@/lib/soft-opening-payments';
@@ -9,6 +10,10 @@ export async function POST(req: Request) {
   const context = await requireStaffContext();
   if (!context.ok) return context.response;
   const body = await req.json().catch(() => null);
+  if (body?.person_ids !== undefined) {
+    if (body.person_id !== undefined) return Response.json({ ok: false, error: 'Choose one check-in format.' }, { status: 400 });
+    return checkInFamily(context, body.person_ids, body.source);
+  }
   if (!isUuid(String(body?.person_id ?? ''))) return Response.json({ ok: false, error: 'A valid person_id is required.' }, { status: 400 });
   const person = await context.admin.from('people').select('household_id').eq('id',body.person_id).maybeSingle();
   if (person.error) return Response.json({ok:false,error:'Unable to verify admission payment.'},{status:503});

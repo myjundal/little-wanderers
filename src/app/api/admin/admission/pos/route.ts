@@ -27,27 +27,29 @@ export async function GET(req: Request) {
   if (!validRevenueDate(today)) return Response.json({ ok: false, error: 'Choose a valid date.' }, { status: 400 });
   const historical = today !== currentDate;
   const tomorrow = new Date(Date.parse(`${today}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
-  const { data, error } = await c.admin.from('checkins').select('id,person_id,price_cents,payment_status,membership_applied,checked_in_at,square_environment')
-    .gte('checked_in_at', toPartyDateTimeIso(today, 0)).lt('checked_in_at', toPartyDateTimeIso(tomorrow, 0));
+  const [{ data, error }, {data:pending,error:pendingError}] = await Promise.all([
+    c.admin.from('checkins').select('id,person_id,price_cents,payment_status,membership_applied,checked_in_at,square_environment')
+      .gte('checked_in_at', toPartyDateTimeIso(today, 0)).lt('checked_in_at', toPartyDateTimeIso(tomorrow, 0)),
+    historical ? Promise.resolve({data:[],error:null}) : c.admin.from('admission_pos_sales').select('*').eq('environment',squareEnvironment()).eq('status','open').limit(101),
+  ]);
   if (error) return Response.json({ ok: false, error: 'Unable to load today’s admission payments.' }, { status: 503 });
-  const ids = [...new Set((data ?? []).map(row => row.person_id))];
-  const { data: people, error: peopleError } = ids.length
-    ? await c.admin.from('people').select('id,first_name,last_name,household_id,role,birthdate').in('id', ids)
-    : { data: [], error: null };
-  if (peopleError) return Response.json({ ok: false, error: 'Unable to load visitor names.' }, { status: 503 });
-  const familyIds = [...new Set((people ?? []).map(person => person.household_id).filter(Boolean))];
-  const { data: households, error: familyError } = familyIds.length
-    ? await c.admin.from('households').select('id,name').in('id', familyIds)
-    : { data: [], error: null };
-  if (familyError) return Response.json({ ok: false, error: 'Unable to load visiting families.' }, { status: 503 });
-  let checkouts: Map<string, string | null>;
-  try { checkouts = await getAdmissionCheckouts(c.admin, data ?? []); }
-  catch { return Response.json({ ok: false, error: 'Unable to load departures. Refresh admission status before continuing.' }, { status: 503 }); }
-  const {data:pending,error:pendingError}=historical ? {data:[],error:null} : await c.admin.from('admission_pos_sales').select('*').eq('environment',squareEnvironment()).eq('status','open').limit(101);
   if(pendingError || (pending?.length ?? 0)>100)return Response.json({ok:false,error:'Unable to load pending Square payments.'},{status:503});
+  const ids = [...new Set((data ?? []).map(row => row.person_id))];
   const todayIds = new Set((data ?? []).map(row=>row.id));
   const relevant = (pending ?? []).filter(sale=>sale.checkin_ids?.some((id:string)=>todayIds.has(id)));
-  const settled = historical ? new Map<string, string>() : await refreshAdmissionPosSales(c.admin,relevant as PosSale[]);
+  let checkouts: Map<string, string | null>;
+  let people: Array<{id:string;first_name:string|null;last_name:string|null;household_id:string;role:string;birthdate:string|null}>;
+  let settled: Map<string, string>;
+  try {
+    const [peopleResult, departureResult, settlementResult] = await Promise.all([
+      ids.length ? c.admin.from('people').select('id,first_name,last_name,household_id,role,birthdate').in('id', ids) : Promise.resolve({data:[],error:null}),
+      getAdmissionCheckouts(c.admin, data ?? []),
+      historical ? Promise.resolve(new Map<string, string>()) : refreshAdmissionPosSales(c.admin,relevant as PosSale[]),
+    ]);
+    if (peopleResult.error) throw new Error('Unable to load visitor names.');
+    people = peopleResult.data ?? []; checkouts = departureResult; settled = settlementResult;
+  } catch { return Response.json({ok:false,error:'Unable to load admission status. Refresh before continuing.'},{status:503}); }
+  const familyIds = [...new Set(people.map(person => person.household_id).filter(Boolean))];
   let recorded = data ?? [];
   if ([...settled.values()].includes('paid')) {
     const latest = await c.admin.from('checkins').select('id,person_id,price_cents,payment_status,membership_applied,checked_in_at,square_environment')
@@ -59,8 +61,15 @@ export async function GET(req: Request) {
   const frozen = new Set<string>(openSales.flatMap(sale=>sale.checkin_ids ?? []));
   const withFamilies = recorded.map(row=>({...row,household_id:(people ?? []).find(person=>person.id===row.person_id)?.household_id ?? null}));
   let prepaid;
-  try { prepaid = await getAdmissionPrepayments(c.admin,withFamilies,squareEnvironment()); }
-  catch { return Response.json({ok:false,error:'Unable to verify prepaid admission. Refresh before collecting payment.'},{status:503}); }
+  let households: Array<{id:string;name:string|null}>;
+  try {
+    const [prepaidResult, familyResult] = await Promise.all([
+      getAdmissionPrepayments(c.admin,withFamilies,squareEnvironment()),
+      familyIds.length ? c.admin.from('households').select('id,name').in('id', familyIds) : Promise.resolve({data:[],error:null}),
+    ]);
+    if (familyResult.error) throw new Error('Unable to load visiting families.');
+    prepaid = prepaidResult; households = familyResult.data ?? [];
+  } catch { return Response.json({ok:false,error:'Unable to verify prepaid admission. Refresh before collecting payment.'},{status:503}); }
   let membershipCovered;
   try { membershipCovered = await applyFoundingAdmissionCoverage(c.admin, prepaid, people ?? [], squareEnvironment(), frozen); }
   catch { return Response.json({ ok: false, error: 'Unable to verify membership coverage. Refresh before collecting admission.' }, { status: 503 }); }

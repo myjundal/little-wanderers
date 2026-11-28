@@ -275,7 +275,10 @@ export default function StaffCheckinPage() {
     setRecoveryConfirmed(false);
     setDeskError('');
     try {
-      const response = await fetch(`/api/admin/admission/desk?family=${encodeURIComponent(id)}`, { cache: 'no-store' });
+      const [response] = await Promise.all([
+        fetch(`/api/admin/admission/desk?family=${encodeURIComponent(id)}`, { cache: 'no-store' }),
+        refreshPayments(),
+      ]);
       const result = await response.json();
       if (!response.ok || !result.ok || !result.items?.[0]) throw new Error(result.error || 'Family not found.');
       if (request !== familyRequest.current) return;
@@ -285,7 +288,6 @@ export default function StaffCheckinPage() {
         setPeopleIds(previous => previous.filter(id => (result.items[0].people as DeskPerson[]).some(person => person.id === id)));
         setMessage(result.items[0].waiver_status === 'completed' ? 'Waiver completed. Your visitor selection is saved — you can check in now.' : 'Check-in is blocked: the family waiver still needs to be completed.');
       } else if (!new URLSearchParams(window.location.search).has('data')) setMessage(result.items[0].waiver_status === 'completed' ? 'Select only the children and adults who are here today.' : 'Check-in is blocked: a parent or legal guardian must complete the family waiver first.');
-      await refreshPayments();
     } catch (error) { if (request === familyRequest.current) setDeskError(error instanceof Error ? error.message : 'Unable to open family.'); }
   }
 
@@ -335,14 +337,13 @@ export default function StaffCheckinPage() {
     setCheckingIn(true);
     let refreshed = false;
     try {
-      // Each person is committed with occupancy and pricing by the existing server transaction.
-      // Stop on a failure; refresh reveals any successful entries and retries skip duplicates.
-      for (const id of peopleIds) {
-        if (visits.some(visit => visit.person_id === id)) continue;
-        const response = await fetch('/api/checkin', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ person_id: id, source: 'staff_manual' }) });
+      const remaining = peopleIds.filter(id => !visits.some(visit => visit.person_id === id));
+      if (remaining.length) {
+        const response = await fetch('/api/checkin', { method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ person_ids: remaining, source: 'staff_manual' }) });
         const result = await response.json();
         if (result.code === 'waiver_required') setFamily(previous => previous ? { ...previous, waiver_status: 'required' } : previous);
-        if ((!response.ok || !result.ok) && result.code !== 'already_checked_in') throw new Error(result.error || 'Unable to record check-in.');
+        if (!response.ok || !result.ok) throw new Error(result.error || 'Unable to record check-in.');
       }
       setPeopleIds([]);
       const currentVisits = await refreshPayments();
