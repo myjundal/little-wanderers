@@ -150,9 +150,13 @@ function uiHarness({ waiver = 'completed', failPerson = '', failRefresh = false,
     }
     if (url === '/api/checkin') {
       if (checkinCode) return Response.json({ ok: false, code: checkinCode, error: 'The family waiver must be renewed.' }, { status: 409 });
-      if (body.person_id === failPerson) return Response.json({ ok: false, error: 'Birthday required' }, { status: 409 });
-      visits.push({ id: `visit-${body.person_id}`, person_id: body.person_id, household_id: family.id, household_name: family.name, name: body.person_id, checked_in_at: '2026-11-11T15:00:00Z', checked_out_at: null, price_cents: !covered && !prepaid && body.person_id === 'child' ? 1600 : 0, payment_status: prepaid && body.person_id === 'child' ? 'prepaid' : !covered && body.person_id === 'child' ? 'due' : 'covered' });
-      return Response.json({ ok: true });
+      const results = [];
+      for (const id of body.person_ids ?? [body.person_id]) {
+        if (id === failPerson) return Response.json({ ok: false, results, error: 'Birthday required' }, { status: 409 });
+        visits.push({ id: `visit-${id}`, person_id: id, household_id: family.id, household_name: family.name, name: id, checked_in_at: '2026-11-11T15:00:00Z', checked_out_at: null, price_cents: !covered && !prepaid && id === 'child' ? 1600 : 0, payment_status: prepaid && id === 'child' ? 'prepaid' : !covered && id === 'child' ? 'due' : 'covered' });
+        results.push({ ok: true, person_id: id });
+      }
+      return Response.json({ ok: true, results });
     }
     if (body?.mode === 'verify') return Response.json({ ok: !verifyFailure, error: verifyFailure ? 'Receipt pending' : undefined }, { status: verifyFailure ? 409 : 200 });
     if (body?.mode === 'sync') {
@@ -247,7 +251,7 @@ test('name-based UI checks in selected visitors manually, skips covered charges 
   assert.equal(h.button('Check in 2').props.disabled, false);
   await h.button('Check in 2').props.onClick(); await h.flush();
   const entries = h.requests.filter(request => request.url === '/api/checkin');
-  assert.deepEqual(entries.map(request => request.body), [{ person_id: 'child', source: 'staff_manual' }, { person_id: 'parent', source: 'staff_manual' }]);
+  assert.deepEqual(entries.map(request => request.body), [{ person_ids: ['child', 'parent'], source: 'staff_manual' }]);
   assert.ok(h.text().includes('Total due: $16.00'));
   assert.equal(h.nodes().find(node => node.props?.id === 'family-search').props.value, '');
   assert.ok(h.text().includes('Today’s reservations & visitors'));
@@ -457,7 +461,7 @@ test('checked-out families keep the recorded balance and direct staff to verify 
   assert.equal(h.visits().find(visit => visit.person_id === 'child').payment_status, 'due');
   assert.equal(h.requests.filter(request => request.body?.checkin_ids && request.url === '/api/admin/admission/pos').length, 0);
   assert.equal(h.requests.filter(request => request.url === '/api/admin/admission/checkout').length, 1);
-  assert.equal(h.requests.filter(request => request.url === '/api/checkin').length, 2);
+  assert.equal(h.requests.filter(request => request.url === '/api/checkin').length, 1);
   assert.ok(h.text().includes('Family checked out.'));
 });
 
@@ -510,7 +514,7 @@ test('Home Screen app verifies a payment without a callback, refreshes on visibi
   assert.ok(!h.button('Pay $16.00'));
   assert.equal(h.nodes().find(node => node.props?.id === 'family-search').props.disabled, false);
   assert.equal(h.requests.filter(request => request.body?.checkin_ids).length, 1);
-  assert.equal(h.requests.filter(request => request.url === '/api/checkin').length, 2);
+  assert.equal(h.requests.filter(request => request.url === '/api/checkin').length, 1);
 });
 
 test('pending receipt is retried and an older read cannot restore the unpaid state after verification', async () => {
@@ -734,4 +738,15 @@ test('unknown-time departed balances need receipt verification while paid depart
     assert.equal(h.navigations.length, 0);
     if (status === 'paid') assert.ok(h.text().includes('Paid'));
   }
+});
+
+
+test('opening a family refreshes payments while the family lookup is still in flight', async()=>{
+  const h=uiHarness();await h.flush();
+  const before=h.requests.filter(r=>r.url==='/api/admin/admission/pos'&&!r.body).length;
+  h.holdNextDesk();h.button('Choose family').props.onClick();await h.flush();
+  assert.ok(h.requests.some(r=>r.url.includes('/desk?family=')));
+  assert.equal(h.requests.filter(r=>r.url==='/api/admin/admission/pos'&&!r.body).length,before+1);
+  h.releaseReads();await h.flush();
+  assert.ok(h.button('Select everyone remaining'));
 });

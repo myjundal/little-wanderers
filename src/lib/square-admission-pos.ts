@@ -35,7 +35,10 @@ export async function startAdmissionPos(admin:SupabaseClient,checkinIds:string[]
  const pricing = await readInfantSiblingAdmission(admin, checkinIds, config.environment);
  // Entry may be recorded with an unfinished online checkout. Counter collection
  // still verifies that checkout before freezing or launching another charge.
- await reconcileOpenPlayPayments(admin, pricing.householdId);
+ const [, customer] = await Promise.all([
+   reconcileOpenPlayPayments(admin, pricing.householdId),
+   linkedSquareFamilyCustomer(admin, pricing.householdId),
+ ]);
  const advance = await getAdmissionPrepayments(admin,pricing.visits.map(visit=>({...visit,household_id:pricing.householdId})),config.environment);
  if (advance.some(visit=>checkinIds.includes(visit.id) && visit.payment_status==='prepaid')) throw new Error('Admission is already prepaid. Refresh before collecting payment.');
  // UI excludes free infants. Freeze their underlying unpaid rows with the rest
@@ -47,12 +50,6 @@ export async function startAdmissionPos(admin:SupabaseClient,checkinIds:string[]
  const {data,error}=await admin.rpc('prepare_admission_pos',{p_ids:checkinIds,p_user:userId,p_environment:config.environment,p_location:config.locationId});
  if(error)throw new Error(error.message);const sale=data as PosSale;
  if (sale.launched_at) return {id:sale.id,pending:true,url:null};
- const visitors=await admin.from('checkins').select('person_id').in('id',checkinIds);
- if(visitors.error)throw new Error('Unable to load this family’s Square connection');
- const members=await admin.from('people').select('household_id').in('id',(visitors.data??[]).map(row=>row.person_id));
- const familyIds=[...new Set<string>((members.data??[]).map(row=>row.household_id))];
- if(members.error||familyIds.length!==1)throw new Error('Choose one visiting family');
- const customer=await linkedSquareFamilyCustomer(admin,familyIds[0]);
  const billed = pricing.visits.filter(row => checkinIds.includes(row.id));
  if (billed.length !== checkinIds.length || billed.some(row => row.payment_status !== 'due' || row.price_cents <= 0)
    || billed.reduce((total, row) => total + row.price_cents, 0) !== sale.amount_cents) throw new Error('Family admission changed. Refresh before payment.');
