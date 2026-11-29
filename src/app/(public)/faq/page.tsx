@@ -49,6 +49,7 @@ const faqItems = [
   },
   { q: 'What are your operating hours?', a: 'Open daily, 9am–6pm. All times Eastern; available dates and any closures appear in the reservation calendar.' },
   { q: 'Do you offer gift cards?', a: <>Yes! Visit our <Link href="/gift-cards">gift card page</Link> to choose a digital gift card through Square.</> },
+  { q: 'How can I check my gift card balance?', a: <>Visit our <Link href="/gift-cards#balance">gift card balance section</Link> to check your balance securely on Square. Have your gift card number and PIN ready. If your card has no PIN, select “My gift card does not have a PIN.” No sign-in is needed.</> },
   { q: 'How do you keep the space clean?', a: 'We clean and sanitize toys, play materials, and high-touch surfaces throughout the day and as needed.' },
   { q: 'Do we need socks?', a: 'Yes, socks are required for children and adults throughout the play area. Shoes are not permitted. Socks should be removed before entering the sand play area and put back on before returning to the rest of the play space.' },
   { q: 'Can I bring my child who is over 6 years old?', a: 'Children of all ages are welcome. However, our space is thoughtfully designed for younger children, and the experience is best suited for ages 0–6.' },
