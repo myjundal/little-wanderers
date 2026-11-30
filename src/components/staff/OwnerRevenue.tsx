@@ -14,6 +14,9 @@ const issueText = (issue: string) => ({
   'Cancelled service retains payment; review its refund or cancellation fee.': '취소된 예약에 결제가 남아 있습니다. 환불 또는 취소 수수료 확인이 필요합니다.',
   'No-show reservation requires revenue review.': '노쇼로 표시된 예약입니다. 결제와 취소 규정 확인이 필요합니다.',
   'More than one booking or visit matches a child.': '예약과 체크인이 중복 연결될 수 있어 확인이 필요합니다.',
+  'Cash receipt overlaps a Square party receipt; review before recognition.': '현금 수납과 Square 파티 결제가 겹칩니다. 중복 여부를 확인해 주세요.',
+  'Cash receipt amount differs from the party payment record.': '현금 수납 금액과 파티 납부 기록이 다릅니다.',
+  'Cash receipt conflicts with the service payment sources.': '현금 수납과 연결된 결제 기록을 확인해 주세요.',
   'Live Square receipt verification is unavailable.': 'Square 결제 영수증을 확인하지 못했습니다.',
   'The shared order total does not match its service allocations.': '영수증 금액과 연결된 서비스 금액이 달라 확인이 필요합니다.',
 }[issue] ?? issue);
@@ -105,7 +108,7 @@ export default function OwnerRevenue({ initialDate }: { initialDate: string }) {
         <div className={styles.reconciliation}><span>미리 받은 디파짓·선결제 <strong>{usd(report.party_prepaid_cents)}</strong></span><span>영수증으로 확인된 잔금 <strong>{usd(report.party_due_cents)}</strong></span></div>
         <p className={styles.explanation}>디파짓과 잔금은 파티 날짜에 한 번만 매출로 반영합니다.</p>
         <details className={styles.method}><summary>선택일에 받은 파티 결제 {usd(report.party_received_today_cents)}</summary><p>수납 날짜를 확인하는 내역입니다. 위 매출에 다시 더하지 않습니다. 세금·팁·기프트카드 사용액 제외, 누적 환불 차감 전입니다.</p>
-          {report.party_receipts.length > 0 ? <div className={styles.scroll}><table className={styles.table}><thead><tr><th>파티</th><th>파티 날짜</th><th>당일 수납</th><th>누적 환불</th></tr></thead><tbody>{report.party_receipts.map((payment, index) => <tr key={`${payment.service_id}:${payment.id}:${index}`}><td>{payment.label}{payment.review && <small className={styles.issue}>예약 또는 결제 확인 필요</small>}</td><td>{payment.service_date ?? '연결 필요'}</td><td>{usd(payment.received_cents)}</td><td>{usd(payment.refunded_cents)}</td></tr>)}</tbody></table></div> : <p>선택일의 파티 수납 내역이 없습니다.</p>}
+          {report.party_receipts.length > 0 ? <div className={styles.scroll}><table className={styles.table}><thead><tr><th>파티</th><th>파티 날짜</th><th>당일 수납</th><th>누적 환불</th></tr></thead><tbody>{report.party_receipts.map((payment, index) => <tr key={`${payment.service_id}:${payment.id}:${index}`}><td>{payment.label}{payment.review && <small className={styles.issue}>예약 또는 결제 확인 필요</small>}</td><td>{payment.service_date ?? '연결 필요'}</td><td>{usd(payment.received_cents)}{payment.method === 'cash' && <small>현금</small>}</td><td>{usd(payment.refunded_cents)}</td></tr>)}</tbody></table></div> : <p>선택일의 파티 수납 내역이 없습니다.</p>}
         </details>
         {report.unallocated_party_cents > 0 && <p className={styles.warning}>파티 날짜 확인 필요 {usd(report.unallocated_party_cents)} · 매출 합계에서 제외했습니다.</p>}
       </section>
@@ -115,7 +118,7 @@ export default function OwnerRevenue({ initialDate }: { initialDate: string }) {
       <details className={`${styles.panel} ${styles.method}`}><summary>결제·확인 대상 상세 · {detailRows.length}개 내역</summary>
         <p>각 행은 예약·입장 기록 또는 판매항목입니다. 추가 결제가 없는 동반 성인·멤버십 입장은 위 방문 인원에 포함합니다.</p>
         {!detailRows.length ? <p className={styles.empty}>선택일의 결제·확인 대상 내역이 없습니다.</p> : <div className={styles.scroll}><table className={styles.table}><thead><tr><th>출처·내역</th><th>방문·예약</th><th>확인 매출</th><th>잔금·확인 대상</th></tr></thead><tbody>{detailRows.map(row => <tr key={row.id}>
-          <td><strong>{sourceLabel(row.id)} · {row.label}</strong>{row.issues.map(issue => <small className={styles.issue} key={issue}>{issueText(issue)}</small>)}{row.category === 'party' && row.payment_details.map(payment => <small key={payment.id}>{payment.date} 결제 {usd(payment.received_cents)}</small>)}{row.refunded_cents > 0 && <small>환불 {usd(row.refunded_cents)}</small>}</td>
+          <td><strong>{sourceLabel(row.id)} · {row.label}</strong>{row.issues.map(issue => <small className={styles.issue} key={issue}>{issueText(issue)}</small>)}{row.category === 'party' && row.payment_details.map(payment => <small key={payment.id}>{payment.date} {payment.method === 'cash' ? '현금 수납' : '결제'} {usd(payment.received_cents)}</small>)}{row.refunded_cents > 0 && <small>환불 {usd(row.refunded_cents)}</small>}</td>
           <td><span className={row.issues.length || row.payment_check ? styles.review : styles.badge}>{row.cancelled ? '취소' : row.attendance === 'sale' ? (row.category === 'open_play' ? '방문 연결 미확인' : '판매') : row.attendance === 'visited' ? '방문 확인' : '방문 미확인'}</span></td>
           <td>{['unallocated_class', 'unallocated_party'].includes(row.recognition ?? '') ? `${usd(row.received_cents - row.refunded_cents - row.redeemed_cents)} · 날짜 연결 대기` : row.issues.length ? '집계 제외' : row.payment_check && row.received_cents === 0 ? '결제 확인 필요' : <>{usd(row.net_cents)}{row.category === 'class' && row.gross_net_cents > 0 && <small>내 몫 30% · 총수입 {usd(row.gross_net_cents)}<br />강사 몫 {usd(row.instructor_share_cents)}</small>}</>}</td>
           <td>{row.pending_payment_cents > 0 ? <>{usd(row.pending_payment_cents)}<small>대조 대상 · 미수금 미확정</small></> : row.issues.length ? '개별 확인 필요' : row.due_cents > 0 ? <>{usd(row.due_cents)}<small>확인된 잔금</small></> : '—'}</td>
