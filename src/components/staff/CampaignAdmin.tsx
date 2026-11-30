@@ -57,6 +57,11 @@ type ContactTagsResponse = {
 };
 
 type AudienceRefreshResponse = ContactTagsResponse & {
+  member_sync?: {
+    member_count: number;
+    contact_count: number;
+    tagged_count: number;
+  };
   sync?: {
     waitlist_count: number;
     contact_count: number;
@@ -175,6 +180,7 @@ function isSafeImageUrl(input: string) {
 }
 
 function tagLabel(tag: string) {
+  if (tag === 'registered_member') return 'All registered members';
   if (tag === 'customer') return 'Customers';
   if (tag === 'waitlist') return 'Wanderlist';
   if (tag === 'party_early_access') return 'Party early access';
@@ -729,7 +735,7 @@ export default function CampaignAdmin() {
 
     const sync = json.sync;
     setMessage(sync
-      ? `Audience refreshed. Checked ${sync.waitlist_count} Wanderlist emails and confirmed ${sync.tagged_count} Wanderlist tags.`
+      ? `Audience refreshed. Synced ${json.member_sync?.contact_count ?? 0} member emails and ${sync.waitlist_count} Wanderlist emails.`
       : 'Audience refreshed.'
     );
   };
@@ -1188,6 +1194,9 @@ export default function CampaignAdmin() {
                   ))}
                 </div>
               </details>
+              <p style={{ margin: 0, color: '#6d6480', fontSize: 13 }}>
+                All registered members includes free accounts and paid memberships. Overlapping audiences receive one email per contact; unsubscribed and undeliverable contacts are excluded.
+              </p>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 8 }}>
                 <button type="button" onClick={previewRecipients} disabled={Boolean(busy)} style={secondaryButton}>
                   {busy === 'preview' ? 'Counting...' : 'Preview recipients'}
