@@ -101,38 +101,64 @@ export async function loadCampaignRows<T>(
   }
 }
 
-export async function syncMemberContacts(admin: SupabaseClient) {
-  const emails = new Map<string, string>();
-  const addEmail = (input: string | null | undefined) => {
+const INTERNAL_CAMPAIGN_ROLES = new Set(['owner', 'admin', 'staff', 'instructor']);
+
+type CampaignAccountAudience = {
+  memberEmails: Map<string, string>;
+  excludedEmails: Set<string>;
+  memberCount: number;
+};
+
+// Use both role stores, including additional instructor/staff permissions.
+// Apply these exclusions to every audience, including old Wanderlist contacts.
+export async function loadCampaignAccountAudience(admin: SupabaseClient): Promise<CampaignAccountAudience> {
+  const [roles, extraRoles, members, households] = await Promise.all([
+    loadCampaignRows<{ id: string; role: string }>(admin, 'roles', 'id,role'),
+    loadCampaignRows<{ user_id: string; role: string }>(admin, 'user_roles', 'user_id,role', ['user_id', 'role']),
+    loadCampaignRows<{ user_id: string | null; household_id: string }>(admin, 'household_members', 'user_id,household_id'),
+    loadCampaignRows<{ id: string; email: string | null }>(admin, 'households', 'id,email'),
+  ]);
+  const internalUsers = new Set([
+    ...roles.filter(row => INTERNAL_CAMPAIGN_ROLES.has(row.role)).map(row => row.id),
+    ...extraRoles.filter(row => INTERNAL_CAMPAIGN_ROLES.has(row.role)).map(row => row.user_id),
+  ]);
+  const excludedEmails = new Set(ADMIN_ONLY_CAMPAIGN_EMAILS);
+  const memberEmails = new Map<string, string>();
+  const userIds = new Set<string>();
+  const addEmail = (input: string | null | undefined, internal = false) => {
     const email = input && validateEmail(input);
     if (!email) return;
     const normalized = normalizeContactEmail(email);
-    if (!ADMIN_ONLY_CAMPAIGN_EMAILS.has(normalized)) emails.set(normalized, email);
+    if (internal) excludedEmails.add(normalized);
+    else memberEmails.set(normalized, email);
   };
-  const userIds = new Set<string>();
   for (let page = 1; ; page++) {
     const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 500 });
     if (error) throw new Error(error.message);
     for (const user of data.users) {
       if (user.is_anonymous) continue;
-      userIds.add(user.id);
-      addEmail(user.email);
+      const internal = internalUsers.has(user.id);
+      if (!internal) userIds.add(user.id);
+      addEmail(user.email, internal);
     }
     if (data.users.length < 500) break;
   }
 
-  // Phone signups provide their contact email during household onboarding.
-  // Guest-only households have no registered user and are not added here.
-  const [members, households] = await Promise.all([
-    loadCampaignRows<{ user_id: string | null; household_id: string }>(admin, 'household_members', 'user_id,household_id'),
-    loadCampaignRows<{ id: string; email: string | null }>(admin, 'households', 'id,email'),
-  ]);
+  // Phone signups supply email during onboarding. Guest-only families have no
+  // registered user. Staff household addresses must also be excluded.
   const memberHouseholds = new Set(members.filter(row => row.user_id && userIds.has(row.user_id)).map(row => row.household_id));
+  const internalHouseholds = new Set(members.filter(row => row.user_id && internalUsers.has(row.user_id)).map(row => row.household_id));
   for (const household of households) {
-    if (!memberHouseholds.has(household.id)) continue;
-    addEmail(household.email);
+    if (internalHouseholds.has(household.id)) addEmail(household.email, true);
+    else if (memberHouseholds.has(household.id)) addEmail(household.email);
   }
+  for (const email of excludedEmails) memberEmails.delete(email);
+  return { memberEmails, excludedEmails, memberCount: userIds.size };
+}
 
+export async function syncMemberContacts(admin: SupabaseClient, source?: CampaignAccountAudience) {
+  const audience = source ?? await loadCampaignAccountAudience(admin);
+  const emails = audience.memberEmails;
   let taggedCount = 0;
   for (const entries of chunkArray([...emails], 500)) {
     const { error: insertError } = await admin.from('contacts').upsert(entries.map(([normalized_email, email]) => ({
@@ -152,7 +178,7 @@ export async function syncMemberContacts(admin: SupabaseClient) {
     }
     taggedCount += tags.length;
   }
-  return { member_count: userIds.size, contact_count: emails.size, tagged_count: taggedCount };
+  return { member_count: audience.memberCount, contact_count: emails.size, tagged_count: taggedCount };
 }
 
 function toWaitlistContactRows(rows: WaitlistContactInput[]) {
@@ -410,7 +436,8 @@ export async function getCampaignRecipients(
   options: { tags?: string[]; includeAlreadySent?: boolean } = {}
 ) {
   const tags = normalizeCampaignTags(options.tags);
-  if (tags.length === 0 || tags.includes(MEMBER_CAMPAIGN_TAG)) await syncMemberContacts(admin);
+  const audience = await loadCampaignAccountAudience(admin);
+  if (tags.length === 0 || tags.includes(MEMBER_CAMPAIGN_TAG)) await syncMemberContacts(admin, audience);
   const eligibleIds = new Set<string>();
 
   for (const tag of tags) {
@@ -447,7 +474,7 @@ export async function getCampaignRecipients(
   const recipientMap = new Map(recipients.map((recipient) => [recipient.id, recipient]));
   const alwaysIncluded = await getAlwaysIncludedCampaignRecipients(admin);
   alwaysIncluded.forEach((recipient) => recipientMap.set(recipient.id, recipient));
-  recipients = [...recipientMap.values()].filter((recipient) => !ADMIN_ONLY_CAMPAIGN_EMAILS.has(normalizeContactEmail(recipient.email)));
+  recipients = [...recipientMap.values()].filter((recipient) => !audience.excludedEmails.has(normalizeContactEmail(recipient.email)));
   if (options.includeAlreadySent) return recipients;
 
   const alreadyHandled = new Set<string>();
