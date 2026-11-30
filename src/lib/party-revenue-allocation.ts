@@ -61,3 +61,47 @@ export function allocatePartyRevenue(services: RevenueService[], receipts: Reven
   }
   return result;
 }
+
+/** Explicit owner-confirmed cash receipts for parties without Square receipts.
+ * Booking paid flags alone never establish revenue. Receipt IDs deduplicate retries.
+ * An overlapping Square allocation requires review instead of counting both.
+ */
+export function allocatePartyCashRevenue(services: RevenueService[], sources: RevenueSources) {
+  const result = services.map(service => ({ ...service, issues: [...service.issues], cash_payments: [] as { id: string; amount_cents: number; paid_at: string }[] }));
+  const receipts = new Map<string, { party_booking_id: string; amount_cents: number; paid_at: string }>();
+  for (const event of sources.partyCashPayments ?? []) {
+    if (event.created_by_role !== 'owner' || event.created_by_user_id !== '5054a175-2ba6-4023-a289-a9b0635ccc5f') continue;
+    let receipt;
+    try { receipt = JSON.parse(event.notes); } catch { throw new Error('Saved party cash receipt is invalid.'); }
+    if (!receipt || receipt.version !== 1 || receipt.environment !== 'production' || receipt.method !== 'cash' || receipt.currency !== 'USD'
+      || typeof receipt.receipt_id !== 'string' || !/^[A-Za-z0-9:_-]{1,192}$/.test(receipt.receipt_id)
+      || typeof receipt.party_booking_id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(receipt.party_booking_id)
+      || !Number.isSafeInteger(receipt.amount_cents) || receipt.amount_cents <= 0
+      || typeof receipt.paid_at !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(receipt.paid_at) || !Number.isFinite(Date.parse(receipt.paid_at))) throw new Error('Saved party cash receipt is invalid.');
+    const booking = sources.parties.find(row => row.id === receipt.party_booking_id);
+    if (!booking || booking.household_id !== event.household_id || (booking.square_environment != null && booking.square_environment !== 'production')) throw new Error('Saved party cash receipt family or environment does not match.');
+    const value = { party_booking_id: booking.id, amount_cents: receipt.amount_cents, paid_at: new Date(receipt.paid_at).toISOString() };
+    const previous = receipts.get(receipt.receipt_id);
+    if (previous && JSON.stringify(previous) !== JSON.stringify(value)) throw new Error('Saved party cash receipts disagree.');
+    receipts.set(receipt.receipt_id, value);
+  }
+  for (const [id, receipt] of receipts) {
+    const service = result.find(row => row.id === `party:${receipt.party_booking_id}`);
+    if (!service) throw new Error('Saved party cash receipt service is unavailable.');
+    service.cash_payments.push({ id: `cash:${id}`, amount_cents: receipt.amount_cents, paid_at: receipt.paid_at });
+  }
+  for (const service of result.filter(row => row.cash_payments.length)) {
+    const booking = sources.parties.find(row => service.id === `party:${row.id}`)!;
+    const amount = service.cash_payments.reduce((sum, payment) => sum + payment.amount_cents, 0);
+    if (service.charges.length || booking.square_order_id) {
+      service.issues.push('Cash receipt overlaps a Square party receipt; review before recognition.');
+      service.cash_payments = [];
+    } else if (amount !== (booking.deposit_paid_cents ?? 0) + (booking.balance_paid_cents ?? 0) || amount > service.expected_cents) {
+      service.issues.push('Cash receipt amount differs from the party payment record.');
+      service.cash_payments = [];
+    } else {
+      service.issues = service.issues.filter(issue => issue !== 'Party payments have no linked production order.');
+    }
+  }
+  return result;
+}

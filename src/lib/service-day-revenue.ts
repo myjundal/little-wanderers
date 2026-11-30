@@ -26,13 +26,16 @@ export type RevenueSources = {
   series: RevenueSeries[]; classes: RevenueClass[]; registrations: RevenueRegistration[];
   classCheckouts?: RevenueClassCheckout[];
   classCancellationEvents?: { id: string; notes: string }[];
+  partyCashPayments?: { id: string; household_id: string; created_by_user_id: string; created_by_role: string; notes: string }[];
   partyReceiptLinks?: { id: string; household_id: string; created_by_user_id: string; created_by_role: string; notes: string }[];
   classPrograms?: RevenueClassProgram[]; classMappings?: RevenueClassMapping[];
   people?: { id: string; role: string | null }[];
 };
 export type RevenueCharge = { order_id: string; amount_cents: number; known_refund_cents?: number };
+export type RevenueCashPayment = { id: string; amount_cents: number; paid_at: string };
 export type RevenueService = {
   id: string; date: string; category: RevenueCategory; label: string; expected_cents: number;
+  cash_payments?: RevenueCashPayment[];
   attendance: 'visited' | 'reserved' | 'unknown' | 'sale'; recognition?: 'payment' | 'unallocated_class' | 'unallocated_party' | 'class_service'; cancelled: boolean; charges: RevenueCharge[]; issues: string[];
 };
 export type RevenueEvidence = {
@@ -209,7 +212,7 @@ export function revenueServices(data: RevenueSources) {
 
 export function calculateRevenue(services: RevenueService[], evidence: Map<string, RevenueEvidence>, date: string, sourceIssues: string[] = [], sources?: RevenueSources) {
   if (!validRevenueDate(date)) throw new Error('Choose a valid date.');
-  const rows = services.map(service => ({ ...service, issues: [...service.issues], received_cents: 0, refunded_cents: 0, redeemed_cents: 0, prepaid_cents: 0, same_day_cents: 0, later_paid_cents: 0, tax_cents: 0, tip_cents: 0, due_cents: 0, net_cents: 0, gross_net_cents: 0, gross_prepaid_cents: 0, gross_same_day_cents: 0, gross_later_paid_cents: 0, instructor_share_cents: 0, pending_payment_cents: 0, payment_check: null as 'payment_unconfirmed' | 'visit_unconfirmed' | null, payment_details: [] as { id: string; date: string; received_cents: number; refunded_cents: number; net_cents: number }[] }));
+  const rows = services.map(service => ({ ...service, issues: [...service.issues], received_cents: 0, refunded_cents: 0, redeemed_cents: 0, prepaid_cents: 0, same_day_cents: 0, later_paid_cents: 0, tax_cents: 0, tip_cents: 0, due_cents: 0, net_cents: 0, gross_net_cents: 0, gross_prepaid_cents: 0, gross_same_day_cents: 0, gross_later_paid_cents: 0, instructor_share_cents: 0, pending_payment_cents: 0, payment_check: null as 'payment_unconfirmed' | 'visit_unconfirmed' | null, payment_details: [] as { id: string; date: string; received_cents: number; refunded_cents: number; net_cents: number; method?: 'cash' }[] }));
   const orderIds = new Set(rows.flatMap(row => row.charges.filter(charge => row.date === date
     || (row.category === 'party' && evidence.get(charge.order_id)?.payments.some(payment => day(payment.paid_at) === date))).map(charge => charge.order_id)));
   for (const id of orderIds) {
@@ -243,6 +246,19 @@ export function calculateRevenue(services: RevenueService[], evidence: Map<strin
         else unit.row.later_paid_cents += net;
       });
     }
+  }
+  // Audited cash receipts are a distinct source, never synthetic Square orders.
+  for (const row of rows) for (const payment of row.cash_payments ?? []) {
+    const paymentDay = day(payment.paid_at);
+    if (row.category !== 'party' || row.charges.length || !cents(payment.amount_cents) || !paymentDay) {
+      row.issues.push('Cash receipt conflicts with the service payment sources.');
+      continue;
+    }
+    row.received_cents += payment.amount_cents;
+    row.payment_details.push({ id: payment.id, date: paymentDay, received_cents: payment.amount_cents, refunded_cents: 0, net_cents: payment.amount_cents, method: 'cash' });
+    if (paymentDay < row.date) row.prepaid_cents += payment.amount_cents;
+    else if (paymentDay === row.date) row.same_day_cents += payment.amount_cents;
+    else row.later_paid_cents += payment.amount_cents;
   }
   const selected = rows.filter(row => row.date === date && (row.recognition !== 'class_service' || row.received_cents > 0 || row.issues.length));
   for (const row of rows) {

@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { squareConfig, squareRequest } from '@/lib/square-client';
 import { getPartyDateKey, toPartyDateTimeIso } from '@/lib/party-config';
 import { squareSaleCategory, supplementSquareRevenue } from '@/lib/square-daily-revenue';
-import { allocatePartyRevenue } from '@/lib/party-revenue-allocation';
+import { allocatePartyRevenue, allocatePartyCashRevenue } from '@/lib/party-revenue-allocation';
 import { allocateCatalogClassRevenue } from '@/lib/class-revenue-allocation';
 import { allocateRevenue, calculateRevenue, revenueDay, revenueServices, type RevenueEvidence, type RevenueSources } from '@/lib/service-day-revenue';
 
@@ -11,6 +11,7 @@ const fields = {
   slots: ['open_play_reservation_slots', 'id,starts_at'],
   visits: ['checkins', 'id,person_id,household_id,checked_in_at,price_cents,payment_status,square_environment,square_order_id'],
   parties: ['party_bookings', 'id,household_id,birthday_child_name,start_time,status,price_quote_cents,square_environment,square_order_id,deposit_paid_cents,balance_paid_cents,payment_review_required,attendance_finalized_at'],
+  partyCashPayments: ['membership_events', 'id,household_id,created_by_user_id,created_by_role,notes'],
   partyReceiptLinks: ['membership_events', 'id,household_id,created_by_user_id,created_by_role,notes'],
   series: ['class_series_sales', 'id,class_ids,child_ids,status,environment,amount_cents,square_order_id'],
   classes: ['classes', 'id,title,start_time,status'],
@@ -36,6 +37,7 @@ export async function loadRevenueSources(admin: SupabaseClient) {
         let query = admin.from(table).select(select).order(cursorField).limit(500);
         if (key === 'classCheckouts') query = query.eq('kind', 'class').eq('environment', 'production').in('status', ['completed', 'needs_review']);
         if (key === 'classCancellationEvents') query = query.eq('action', 'class_minimum_cancellation');
+        if (key === 'partyCashPayments') query = query.eq('action', 'party_cash_payment');
         if (key === 'partyReceiptLinks') query = query.eq('action', 'party_receipt_link');
         if (key === 'classMappings') query = query.eq('kind', 'class').eq('environment', 'production');
         if (cursor) query = query.gt(cursorField, cursor);
@@ -270,5 +272,5 @@ export async function getServiceDayRevenue(admin: SupabaseClient, date: string) 
       catch (error) { issues.push(`Unable to verify Square receipt ${id.slice(0, 8)}.`); console.warn('revenue_receipt_unavailable', id, error instanceof Error ? error.message : 'Verification failed'); }
     }));
   }
-  return calculateRevenue(supplementSquareRevenue(allocatePartyRevenue(services, [...evidence.values()], sources), evidence, date), evidence, date, issues, sources);
+  return calculateRevenue(allocatePartyCashRevenue(supplementSquareRevenue(allocatePartyRevenue(services, [...evidence.values()], sources), evidence, date), sources), evidence, date, issues, sources);
 }
