@@ -1195,7 +1195,7 @@ export default function CampaignAdmin() {
                 </div>
               </details>
               <p style={{ margin: 0, color: '#6d6480', fontSize: 13 }}>
-                All registered members includes free accounts and paid memberships. Overlapping audiences receive one email per contact; unsubscribed and undeliverable contacts are excluded.
+                All registered members includes free accounts and paid memberships. Staff, owners, admins and instructors are excluded. Overlapping audiences receive one email per contact; unsubscribed and undeliverable contacts are excluded.
               </p>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: 8 }}>
                 <button type="button" onClick={previewRecipients} disabled={Boolean(busy)} style={secondaryButton}>

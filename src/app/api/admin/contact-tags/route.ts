@@ -1,20 +1,20 @@
 import { requireStaffContext, requireOwnerContext } from '@/lib/authz';
-import { loadCampaignRows, MEMBER_CAMPAIGN_TAG, syncMemberContacts, syncWaitlistContacts } from '@/lib/email-campaigns';
+import { loadCampaignAccountAudience, normalizeContactEmail, loadCampaignRows, MEMBER_CAMPAIGN_TAG, syncMemberContacts, syncWaitlistContacts } from '@/lib/email-campaigns';
 
 export const dynamic = 'force-dynamic';
 
 const DEFAULT_TAGS = [MEMBER_CAMPAIGN_TAG, 'customer', 'waitlist', 'party_early_access'];
 
-async function loadContactTagSummary(context: Awaited<ReturnType<typeof requireStaffContext>> & { ok: true }) {
+async function loadContactTagSummary(context: Awaited<ReturnType<typeof requireStaffContext>> & { ok: true }, excludedEmails: Set<string>) {
   const [tagRows, contacts] = await Promise.all([
     loadCampaignRows<{ tag: string; contact_id: string }>(context.admin, 'contact_tags', 'tag,contact_id', ['contact_id', 'tag']),
-    loadCampaignRows<{ id: string; unsubscribed_at: string | null; bounced_at: string | null; complained_at: string | null }>(
-      context.admin, 'contacts', 'id,unsubscribed_at,bounced_at,complained_at'
+    loadCampaignRows<{ id: string; email: string; unsubscribed_at: string | null; bounced_at: string | null; complained_at: string | null }>(
+      context.admin, 'contacts', 'id,email,unsubscribed_at,bounced_at,complained_at'
     ),
   ]);
 
   const eligibleIds = new Set(contacts
-    .filter(contact => !contact.unsubscribed_at && !contact.bounced_at && !contact.complained_at)
+    .filter(contact => !excludedEmails.has(normalizeContactEmail(contact.email)) && !contact.unsubscribed_at && !contact.bounced_at && !contact.complained_at)
     .map(contact => contact.id));
   const counts = new Map<string, number>();
 
@@ -37,8 +37,9 @@ export async function GET() {
   if (!context.ok) return context.response;
 
   try {
-    await syncMemberContacts(context.admin);
-    const summary = await loadContactTagSummary(context);
+    const audience = await loadCampaignAccountAudience(context.admin);
+    await syncMemberContacts(context.admin, audience);
+    const summary = await loadContactTagSummary(context, audience.excludedEmails);
 
     return Response.json({
       ok: true,
@@ -55,11 +56,12 @@ export async function POST() {
   if (!context.ok) return context.response;
 
   try {
+    const audience = await loadCampaignAccountAudience(context.admin);
     const [sync, member_sync] = await Promise.all([
       syncWaitlistContacts(context.admin),
-      syncMemberContacts(context.admin),
+      syncMemberContacts(context.admin, audience),
     ]);
-    const summary = await loadContactTagSummary(context);
+    const summary = await loadContactTagSummary(context, audience.excludedEmails);
 
     return Response.json({
       ok: true,

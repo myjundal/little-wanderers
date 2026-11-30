@@ -4,7 +4,7 @@ import { loadSquareModules } from './helpers/admission-pos-harness.mjs';
 
 function fixture(count = 1205) {
   const users = Array.from({ length: count }, (_, i) => ({ id: `u${i}`, email: `member${i}@example.com` }));
-  const tables = { contacts: [], contact_tags: [], email_sends: [], households: [], household_members: [] };
+  const tables = { roles: [], user_roles: [], contacts: [], contact_tags: [], email_sends: [], households: [], household_members: [] };
   const reads = [];
   let failure;
   const admin = {
@@ -127,8 +127,41 @@ test('opening audience options syncs members and counts all contact/tag pages', 
   assert.ok(f.reads.some(([table, offset]) => table === 'contact_tags' && offset === 1000));
 });
 
+test('staff, owner, admin and additional instructor roles are excluded from every audience and count', async () => {
+  const f = fixture(8);
+  // Existing tags must stop qualifying immediately when an account gains an internal role.
+  await f.campaigns.syncMemberContacts(f.admin);
+  f.tables.contact_tags.push(...f.tables.contacts.map(row => ({ contact_id: row.id, tag: 'waitlist' })));
+  f.tables.roles.push({ id: 'u0', role: 'staff' }, { id: 'u1', role: 'owner' }, { id: 'u2', role: 'admin' }, { id: 'u3', role: 'user' });
+  f.tables.user_roles.push({ user_id: 'u3', role: 'instructor' });
+  f.tables.households.push({ id: 'staff-family', email: 'Staff.Alias+family@gmail.com' });
+  f.tables.household_members.push({ id: 'staff-member', user_id: 'u0', household_id: 'staff-family' });
+  f.tables.contacts.push({ id: 'staff-alias', email: 'staffalias@googlemail.com', normalized_email: 'staffalias@gmail.com' });
+  f.tables.contact_tags.push({ contact_id: 'staff-alias', tag: 'waitlist' });
+
+  for (const tags of [[], ['registered_member'], ['waitlist'], ['registered_member', 'waitlist']]) {
+    const recipients = await f.campaigns.getCampaignRecipients(f.admin, 'campaign', { tags });
+    assert.equal(recipients.length, 5); // Four real members and the existing website inbox copy.
+    assert.deepEqual(new Set(Array.from(recipients, row => row.email)), new Set([
+      'member4@example.com', 'member5@example.com', 'member6@example.com', 'member7@example.com', 'hello@thelittlewanderers.com',
+    ]));
+  }
+  const response = await f.route.GET();
+  const summary = await response.json();
+  assert.equal(summary.total_count, 5);
+  assert.equal(summary.tags.find(row => row.tag === 'registered_member').count, 4);
+  assert.equal(summary.tags.find(row => row.tag === 'waitlist').count, 4);
+});
+
+test('internal-role pages past the database cap are still honored', async () => {
+  const f = fixture(1);
+  f.tables.roles.push(...Array.from({ length: 501 }, (_, i) => ({ id: `a${String(i).padStart(4, '0')}`, role: 'user' })), { id: 'u0', role: 'staff' });
+  assert.equal((await f.campaigns.syncMemberContacts(f.admin)).contact_count, 0);
+  assert.ok(f.reads.some(([table, offset]) => table === 'roles' && offset === 500));
+});
+
 test('source failures return errors instead of a partial member audience', async () => {
-  for (const table of ['users', 'households', 'household_members', 'contacts', 'contact_tags']) {
+  for (const table of ['users', 'roles', 'user_roles', 'households', 'household_members', 'contacts', 'contact_tags']) {
     const f = fixture(1); f.fail(table);
     assert.equal((await f.route.GET()).status, 500);
     await assert.rejects(f.campaigns.getCampaignRecipients(f.admin, 'campaign', { tags: ['registered_member'] }));
