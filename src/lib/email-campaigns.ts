@@ -3,6 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { isLikelyEmail, normalizeWaitlistEmail } from '@/lib/waitlist';
 
 export const CAMPAIGN_BATCH_SIZE = 100;
+export const MEMBER_CAMPAIGN_TAG = 'registered_member';
 export const DEFAULT_MARKETING_ADDRESS = "Little Wanderers, Bishop's Corner, West Hartford, CT";
 const ALWAYS_INCLUDED_CAMPAIGN_EMAILS = ['hello@thelittlewanderers.com'];
 // Keep the personal operations/admin account out of website campaign mail.
@@ -80,6 +81,79 @@ type ContactLookupRow = {
   id: string;
   normalized_email: string;
 };
+
+// PostgREST caps unpaginated reads; audiences must include every page.
+export async function loadCampaignRows<T>(
+  admin: SupabaseClient,
+  table: string,
+  fields: string,
+  orderKeys = ['id']
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let from = 0; ; from += 500) {
+    let query = admin.from(table).select(fields);
+    for (const key of orderKeys) query = query.order(key, { ascending: true });
+    const { data, error } = await query.range(from, from + 499);
+    if (error) throw new Error(error.message);
+    const page = (data ?? []) as T[];
+    rows.push(...page);
+    if (page.length < 500) return rows;
+  }
+}
+
+export async function syncMemberContacts(admin: SupabaseClient) {
+  const emails = new Map<string, string>();
+  const addEmail = (input: string | null | undefined) => {
+    const email = input && validateEmail(input);
+    if (!email) return;
+    const normalized = normalizeContactEmail(email);
+    if (!ADMIN_ONLY_CAMPAIGN_EMAILS.has(normalized)) emails.set(normalized, email);
+  };
+  const userIds = new Set<string>();
+  for (let page = 1; ; page++) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 500 });
+    if (error) throw new Error(error.message);
+    for (const user of data.users) {
+      if (user.is_anonymous) continue;
+      userIds.add(user.id);
+      addEmail(user.email);
+    }
+    if (data.users.length < 500) break;
+  }
+
+  // Phone signups provide their contact email during household onboarding.
+  // Guest-only households have no registered user and are not added here.
+  const [members, households] = await Promise.all([
+    loadCampaignRows<{ user_id: string | null; household_id: string }>(admin, 'household_members', 'user_id,household_id'),
+    loadCampaignRows<{ id: string; email: string | null }>(admin, 'households', 'id,email'),
+  ]);
+  const memberHouseholds = new Set(members.filter(row => row.user_id && userIds.has(row.user_id)).map(row => row.household_id));
+  for (const household of households) {
+    if (!memberHouseholds.has(household.id)) continue;
+    addEmail(household.email);
+  }
+
+  let taggedCount = 0;
+  for (const entries of chunkArray([...emails], 500)) {
+    const { error: insertError } = await admin.from('contacts').upsert(entries.map(([normalized_email, email]) => ({
+      email,
+      normalized_email,
+      source: MEMBER_CAMPAIGN_TAG,
+    })), { onConflict: 'normalized_email', ignoreDuplicates: true });
+    if (insertError) throw new Error(insertError.message);
+
+    // Never overwrite an existing contact's unsubscribe or delivery status.
+    const { data, error } = await admin.from('contacts').select('id').in('normalized_email', entries.map(([email]) => email));
+    if (error) throw new Error(error.message);
+    const tags = (data ?? []).map(row => ({ contact_id: row.id, tag: MEMBER_CAMPAIGN_TAG }));
+    if (tags.length) {
+      const { error: tagError } = await admin.from('contact_tags').upsert(tags, { onConflict: 'contact_id,tag' });
+      if (tagError) throw new Error(tagError.message);
+    }
+    taggedCount += tags.length;
+  }
+  return { member_count: userIds.size, contact_count: emails.size, tagged_count: taggedCount };
+}
 
 function toWaitlistContactRows(rows: WaitlistContactInput[]) {
   const rowsByEmail = new Map<string, {
@@ -282,9 +356,14 @@ export async function sendResendEmail(input: SendEmailInput) {
 }
 
 async function getContactIdsForTag(admin: SupabaseClient, tag: string) {
-  const { data, error } = await admin.from('contact_tags').select('contact_id').eq('tag', tag);
-  if (error) throw new Error(error.message);
-  return new Set((data ?? []).map((row) => row.contact_id as string));
+  const ids = new Set<string>();
+  for (let from = 0; ; from += 500) {
+    const { data, error } = await admin.from('contact_tags').select('contact_id').eq('tag', tag)
+      .order('contact_id').range(from, from + 499);
+    if (error) throw new Error(error.message);
+    (data ?? []).forEach(row => ids.add(row.contact_id as string));
+    if ((data ?? []).length < 500) return ids;
+  }
 }
 
 async function getAlwaysIncludedCampaignRecipients(admin: SupabaseClient) {
@@ -331,6 +410,7 @@ export async function getCampaignRecipients(
   options: { tags?: string[]; includeAlreadySent?: boolean } = {}
 ) {
   const tags = normalizeCampaignTags(options.tags);
+  if (tags.length === 0 || tags.includes(MEMBER_CAMPAIGN_TAG)) await syncMemberContacts(admin);
   const eligibleIds = new Set<string>();
 
   for (const tag of tags) {
@@ -341,22 +421,27 @@ export async function getCampaignRecipients(
   let recipients: CampaignRecipient[] = [];
 
   if (tags.length === 0 || eligibleIds.size > 0) {
-    let query = admin
-      .from('contacts')
-      .select('id,email,first_name,last_name,unsubscribe_token')
-      .is('unsubscribed_at', null)
-      .is('bounced_at', null)
-      .is('complained_at', null)
-      .order('created_at', { ascending: true });
+    // Read in pages even when the audience exceeds the database response cap.
+    for (const ids of tags.length ? chunkArray([...eligibleIds], 500) : [null]) {
+      for (let from = 0; ; from += 500) {
+        let query = admin
+          .from('contacts')
+          .select('id,email,first_name,last_name,unsubscribe_token')
+          .is('unsubscribed_at', null)
+          .is('bounced_at', null)
+          .is('complained_at', null)
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, from + 499);
 
-    if (tags.length > 0) {
-      query = query.in('id', [...eligibleIds]);
+        if (ids) query = query.in('id', ids);
+
+        const { data: contacts, error } = await query;
+        if (error) throw new Error(error.message);
+        recipients.push(...((contacts ?? []) as CampaignRecipient[]));
+        if ((contacts ?? []).length < 500) break;
+      }
     }
-
-    const { data: contacts, error } = await query;
-
-    if (error) throw new Error(error.message);
-    recipients = (contacts ?? []) as CampaignRecipient[];
   }
 
   const recipientMap = new Map(recipients.map((recipient) => [recipient.id, recipient]));
@@ -365,20 +450,23 @@ export async function getCampaignRecipients(
   recipients = [...recipientMap.values()].filter((recipient) => !ADMIN_ONLY_CAMPAIGN_EMAILS.has(normalizeContactEmail(recipient.email)));
   if (options.includeAlreadySent) return recipients;
 
-  const { data: sends, error: sendsError } = await admin
-    .from('email_sends')
-    .select('contact_id,status')
-    .eq('campaign_id', campaignId)
-    .eq('send_type', 'campaign')
-    .not('contact_id', 'is', null);
+  const alreadyHandled = new Set<string>();
+  for (let from = 0; ; from += 500) {
+    const { data: sends, error: sendsError } = await admin
+      .from('email_sends')
+      .select('contact_id,status')
+      .eq('campaign_id', campaignId)
+      .eq('send_type', 'campaign')
+      .not('contact_id', 'is', null)
+      .order('id').range(from, from + 499);
 
-  if (sendsError) throw new Error(sendsError.message);
+    if (sendsError) throw new Error(sendsError.message);
 
-  const alreadyHandled = new Set(
     (sends ?? [])
       .filter((row) => row.status === 'sent' || row.status === 'queued')
-      .map((row) => row.contact_id as string)
-  );
+      .forEach((row) => alreadyHandled.add(row.contact_id as string));
+    if ((sends ?? []).length < 500) break;
+  }
   recipients = recipients.filter((contact) => !alreadyHandled.has(contact.id));
   return recipients;
 }

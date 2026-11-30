@@ -42,14 +42,15 @@ test('campaign copies go to hello and exclude the operations/admin account even 
   const campaigns = loadModule('src/lib/email-campaigns.ts', {
     '@/lib/signup-policy': {}, '@/lib/waitlist': { normalizeWaitlistEmail: value => value.trim().toLowerCase() },
   });
-  const admin = { from(table) {
+  const admin = { auth: { admin: { listUsers: async () => ({ data: { users: [] }, error: null }) } }, from(table) {
     let internal = false;
+    let audience = false;
     const query = {
       select() { return this; }, is() { return this; }, eq() { return this; }, not() { return this; },
       in(column, values) { internal = column === 'normalized_email'; if (internal) assert.deepEqual(Array.from(values), [inbox]); return this; },
-      order: async () => ({ data: [owner, family, hello], error: null }),
+      order() { audience = table === 'contacts'; return this; }, range() { return this; },
       upsert: async row => { internalCopyUpserts.push(row); return { error: null }; },
-      then(resolve, reject) { return Promise.resolve({ data: table === 'email_sends' ? [] : internal ? [hello] : [], error: null }).then(resolve, reject); },
+      then(resolve, reject) { return Promise.resolve({ data: table === 'email_sends' ? [] : internal ? [hello] : audience ? [owner, family, hello] : [], error: null }).then(resolve, reject); },
     };
     return query;
   } };

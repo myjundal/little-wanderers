@@ -1,25 +1,21 @@
 import { requireStaffContext, requireOwnerContext } from '@/lib/authz';
-import { syncWaitlistContacts } from '@/lib/email-campaigns';
+import { loadCampaignRows, MEMBER_CAMPAIGN_TAG, syncMemberContacts, syncWaitlistContacts } from '@/lib/email-campaigns';
 
 export const dynamic = 'force-dynamic';
 
-const DEFAULT_TAGS = ['customer', 'waitlist', 'party_early_access'];
+const DEFAULT_TAGS = [MEMBER_CAMPAIGN_TAG, 'customer', 'waitlist', 'party_early_access'];
 
 async function loadContactTagSummary(context: Awaited<ReturnType<typeof requireStaffContext>> & { ok: true }) {
-  const [{ data: tagRows, error: tagError }, { data: contacts, error: contactsError }] = await Promise.all([
-    context.admin.from('contact_tags').select('tag,contact_id'),
-    context.admin
-      .from('contacts')
-      .select('id')
-      .is('unsubscribed_at', null)
-      .is('bounced_at', null)
-      .is('complained_at', null),
+  const [tagRows, contacts] = await Promise.all([
+    loadCampaignRows<{ tag: string; contact_id: string }>(context.admin, 'contact_tags', 'tag,contact_id', ['contact_id', 'tag']),
+    loadCampaignRows<{ id: string; unsubscribed_at: string | null; bounced_at: string | null; complained_at: string | null }>(
+      context.admin, 'contacts', 'id,unsubscribed_at,bounced_at,complained_at'
+    ),
   ]);
 
-  if (tagError) throw new Error(tagError.message);
-  if (contactsError) throw new Error(contactsError.message);
-
-  const eligibleIds = new Set((contacts ?? []).map((contact) => contact.id as string));
+  const eligibleIds = new Set(contacts
+    .filter(contact => !contact.unsubscribed_at && !contact.bounced_at && !contact.complained_at)
+    .map(contact => contact.id));
   const counts = new Map<string, number>();
 
   (tagRows ?? []).forEach((row) => {
@@ -41,6 +37,7 @@ export async function GET() {
   if (!context.ok) return context.response;
 
   try {
+    await syncMemberContacts(context.admin);
     const summary = await loadContactTagSummary(context);
 
     return Response.json({
@@ -58,13 +55,17 @@ export async function POST() {
   if (!context.ok) return context.response;
 
   try {
-    const sync = await syncWaitlistContacts(context.admin);
+    const [sync, member_sync] = await Promise.all([
+      syncWaitlistContacts(context.admin),
+      syncMemberContacts(context.admin),
+    ]);
     const summary = await loadContactTagSummary(context);
 
     return Response.json({
       ok: true,
       ...summary,
       sync,
+      member_sync,
     });
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : 'unknown error';
