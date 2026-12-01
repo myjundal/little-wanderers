@@ -20,16 +20,18 @@ async function saveSquarePaymentReceipt(admin: SupabaseClient,payment: SquarePay
 }
 
 export type PosSale={id:string;environment:string;location_id:string;created_by_user_id:string;amount_cents:number;status:string;order_id:string|null;created_at:string;launched_at?:string|null;checkin_ids?:string[]};
-export async function startAdmissionPos(admin:SupabaseClient,checkinIds:string[],userId:string){
+export async function startAdmissionPos(admin:SupabaseClient,checkinIds:string[],userId:string,tender: 'CARD' | 'CASH' = 'CARD',role = 'staff'){
  const config=requirePaymentFlow('admission_pos');const appId=process.env.SQUARE_APPLICATION_ID;
- if(!appId||(config.environment==='production'&&!appId.startsWith('sq0idp-')))throw new Error('Square POS Application ID is not configured');
+ if(tender === 'CARD' && (!appId||(config.environment==='production'&&!appId.startsWith('sq0idp-'))))throw new Error('Square POS Application ID is not configured');
  const siteUrl=squareSiteUrl();
- const pending = await admin.from('admission_pos_sales').select('id,checkin_ids,created_by_user_id,launched_at')
+ const pending = await admin.from('admission_pos_sales').select('*')
    .eq('environment',config.environment).eq('status','open').limit(101);
  if (pending.error || (pending.data?.length ?? 0) > 100) throw new Error('Unable to verify pending Square payments. Refresh first.');
  const launched = (pending.data ?? []).find(sale => sale.launched_at && sale.checkin_ids?.some((id: string) => checkinIds.includes(id)));
  if (launched) {
    if (launched.created_by_user_id !== userId) throw new Error('A Square payment is already in progress for these check-ins');
+   if (tender === 'CASH' && launched.order_id === `cash:${launched.id}` && checkinIds.length === launched.checkin_ids.length && checkinIds.every(id => launched.checkin_ids.includes(id))) return recordAdmissionCash(admin, launched as PosSale, role);
+   if (tender === 'CASH') throw new Error('A Square card checkout is already open. Reconcile it before recording cash.');
    return {id:launched.id,pending:true,url:null};
  }
  const pricing = await readInfantSiblingAdmission(admin, checkinIds, config.environment);
@@ -56,7 +58,7 @@ export async function startAdmissionPos(admin:SupabaseClient,checkinIds:string[]
  // Claim and lower the frozen total in ONE database update. Only its winner can
  // edit the included fee rows or receive a launch URL. Already launched sales
  // and completed receipts retain their original amounts.
- const {data:claimed,error:claimError}=await admin.from('admission_pos_sales').update({launched_at:new Date().toISOString(),amount_cents:pricedTotal})
+ const {data:claimed,error:claimError}=await admin.from('admission_pos_sales').update({launched_at:new Date().toISOString(),amount_cents:pricedTotal,...(tender === 'CASH' ? {order_id:`cash:${sale.id}`} : {})})
    .eq('id',sale.id).eq('status','open').eq('amount_cents',sale.amount_cents).is('launched_at',null).select('id').maybeSingle();
  if(claimError)throw new Error(claimError.message);
  if(!claimed)return {id:sale.id,pending:true,url:null};
@@ -68,12 +70,46 @@ export async function startAdmissionPos(admin:SupabaseClient,checkinIds:string[]
    if (corrected.error || !corrected.data) throw new Error('Admission discount needs review. No new Square launch was created. Refresh payment status.');
  }
  sale.amount_cents = pricedTotal;
+ if (tender === 'CASH') { sale.order_id = `cash:${sale.id}`; return recordAdmissionCash(admin, sale, role); }
  return {id:sale.id,pending:false,url:`square-commerce-v1://payment/create?data=${encodeURIComponent(JSON.stringify({
   amount_money:{amount:sale.amount_cents,currency_code:'USD'},callback_url:`${siteUrl}/staff/checkin`,client_id:appId,version:'1.3',location_id:config.locationId,state:createPosReturnState(sale.id),
   notes:`LW admission ${sale.id}`,options:{supported_tender_types:['CREDIT_CARD'],clear_default_fees:true,auto_return:true},
   ...(customer?{customer_id:customer.id}:{}),
  }))}`};
 }
+
+/** Records cash already received at the desk; Square moves no money for CASH. */
+async function recordAdmissionCash(admin: SupabaseClient, sale: PosSale, role: string) {
+ const config = squareConfig();
+ if (sale.status !== 'open' || sale.order_id !== `cash:${sale.id}` || !sale.checkin_ids?.length) throw new Error('This checkout is not a cash recording.');
+ const pricing = await readInfantSiblingAdmission(admin,sale.checkin_ids,config.environment);
+ const billed = pricing.visits.filter(row=>sale.checkin_ids!.includes(row.id));
+ const amounts = pricing.priced.filter(row=>sale.checkin_ids!.includes(row.id));
+ if (billed.length !== sale.checkin_ids.length || billed.some(row=>row.payment_status !== 'due') || amounts.reduce((sum,row)=>sum+row.price_cents,0) !== sale.amount_cents) throw new Error('Frozen cash admission changed. Ask the owner to review before collecting again.');
+ for (const row of billed) {
+   const amount = amounts.find(priced=>priced.id===row.id)!.price_cents;
+   if (row.price_cents === amount) continue;
+   const updated = await admin.from('checkins').update({price_cents:amount,notes:[row.notes,`Cash admission fee adjusted from $${row.price_cents/100}; sale ${sale.id}.`].filter(Boolean).join('\n')})
+     .eq('id',row.id).eq('payment_status','due').eq('price_cents',row.price_cents).select('id').maybeSingle();
+   if (updated.error || !updated.data) throw new Error('Cash admission changed. Retry cash recording.');
+ }
+ const {order} = await squareRequest<{order:SquareOrder}>('/v2/orders','POST',{
+   idempotency_key:`cash-order:${sale.id}`,order:{location_id:config.locationId,reference_id:sale.id,
+     metadata:{recorded_by_user_id:sale.created_by_user_id,recorded_by_role:role,payment_method:'cash'},
+     line_items:[{name:'Walk-in admission',quantity:'1',note:`LW admission ${sale.id}`,base_price_money:{amount:sale.amount_cents,currency:'USD'}}]},
+ });
+ if (!order.id || order.location_id !== config.locationId) throw new Error('Cash order needs review. Retry cash recording.');
+ assertUsd(order.total_money,sale.amount_cents);
+ const {payment} = await squareRequest<{payment:SquarePayment}>('/v2/payments','POST',{
+   idempotency_key:`cash:${sale.id}`,source_id:'CASH',location_id:config.locationId,order_id:order.id,
+   amount_money:{amount:sale.amount_cents,currency:'USD'},cash_details:{buyer_supplied_money:{amount:sale.amount_cents,currency:'USD'}},
+   note:`LW admission ${sale.id}`,
+ });
+ if (!payment.id || payment.source_type !== 'CASH' || payment.status !== 'COMPLETED' || payment.order_id !== order.id) throw new Error('Cash receipt needs review. Retry cash recording.');
+ await verifyAdmissionPos(admin,sale,order.id);
+ return {id:sale.id,status:'paid',payment_method:'cash',url:null,pending:false};
+}
+
 export async function verifyAdmissionPos(admin:SupabaseClient,sale:PosSale,orderId:string){
  const config=squareConfig();if(sale.environment!==config.environment||sale.location_id!==config.locationId)throw new Error('POS environment mismatch');
  if(sale.status==='paid'&&sale.order_id===orderId)return {status:'paid'};
@@ -85,9 +121,9 @@ export async function verifyAdmissionPos(admin:SupabaseClient,sale:PosSale,order
  assertUsd(order.total_money,sale.amount_cents+tip);
  const payments:SquarePayment[]=[];
  for(const tender of order.tenders??[]){
-  if(!tender.payment_id)throw new Error('A completed Square card receipt is required');
+  if(!tender.payment_id)throw new Error('A completed Square receipt is required');
   const {payment}=await squareRequest<{payment:SquarePayment}>(`/v2/payments/${encodeURIComponent(tender.payment_id)}`);
-  if(payment.id!==tender.payment_id||payment.source_type!=='CARD'||payment.order_id!==orderId||payment.location_id!==config.locationId||payment.status!=='COMPLETED'||payment.amount_money?.currency!=='USD'||(payment.refunded_money?.amount??0)!==0||!Number.isSafeInteger(payment.amount_money.amount))throw new Error('Square payment requires review');
+  if(payment.id!==tender.payment_id||!['CARD','CASH'].includes(payment.source_type ?? '')||payment.order_id!==orderId||payment.location_id!==config.locationId||payment.status!=='COMPLETED'||payment.amount_money?.currency!=='USD'||(payment.refunded_money?.amount??0)!==0||!Number.isSafeInteger(payment.amount_money.amount))throw new Error('Square payment requires review');
   // A callback/state alone is not payment proof. The provider's note binds this receipt to our frozen sale.
   if(payment.note!==`LW admission ${sale.id}`&&!order.line_items?.some(line=>line.note===`LW admission ${sale.id}`))throw new Error('Square receipt reference does not match this check-in');
   if(!payment.created_at||!Number.isFinite(Date.parse(payment.created_at))||Date.parse(payment.created_at)<Date.parse(sale.created_at)-60000)throw new Error('Square receipt predates this check-in');
@@ -96,6 +132,20 @@ export async function verifyAdmissionPos(admin:SupabaseClient,sale:PosSale,order
  }
  if(!payments.length||payments.reduce((sum,p)=>sum+p.amount_money!.amount!,0)!==sale.amount_cents)throw new Error('Square paid amount does not match');
  if(payments.reduce((sum,p)=>sum+(p.tip_money?.amount??0),0)!==tip)throw new Error('Square tip requires review');
+ const cashPayment = payments.find(payment=>payment.source_type==='CASH');
+ if (cashPayment) {
+  if (!sale.checkin_ids?.length || payments.length !== 1 || order.metadata?.payment_method !== 'cash' || order.metadata?.recorded_by_user_id !== sale.created_by_user_id) throw new Error('Cash receipt operator does not match.');
+  const visitors = await admin.from('checkins').select('person_id').in('id',sale.checkin_ids);
+ if (visitors.error) throw new Error('Cash received. Retry to save admission records.');
+ const people = await admin.from('people').select('household_id').in('id',(visitors.data ?? []).map(row=>row.person_id));
+ const families = [...new Set<string>((people.data ?? []).map(row=>row.household_id))];
+ if (people.error || families.length !== 1) throw new Error('Cash family record needs review.');
+ const audit = await admin.from('membership_events').upsert({id:sale.id,household_id:families[0],action:'admission_cash_payment',
+   created_by_user_id:sale.created_by_user_id,created_by_role:order.metadata?.recorded_by_role ?? 'staff',
+   notes:JSON.stringify({version:1,method:'cash',environment:config.environment,sale_id:sale.id,checkin_ids:sale.checkin_ids,
+     amount_cents:sale.amount_cents,order_id:order.id,payment_id:cashPayment.id,paid_at:cashPayment.created_at})},{onConflict:'id'});
+ if (audit.error) throw new Error('Cash receipt is saved in Square. Retry cash recording to finish.');
+ }
  for(const payment of payments)await saveSquarePaymentReceipt(admin,payment);
  const {error}=await admin.rpc('fulfill_admission_pos',{p_id:sale.id,p_order:orderId,p_amount:sale.amount_cents});
  if(error)throw new Error(error.message);return {status:'paid'};
@@ -106,6 +156,7 @@ export async function recoverAdmissionPos(admin:SupabaseClient,sale:PosSale,user
  if(!confirmed||sale.created_by_user_id!==userId)throw new Error('Check Square on this iPad and confirm its checkout is closed with no completed, pending or offline payment.');
  if(sale.status==='paid')return {status:'paid'};
  if(sale.status==='cancelled')return {status:'cancelled'};
+ if(sale.order_id===`cash:${sale.id}`)throw new Error('Cash recording is pending. Use Retry cash recording; do not start another payment.');
  if(sale.status!=='open')throw new Error('This payment requires owner review');
  const config=squareConfig();
  if(sale.environment!==config.environment||sale.location_id!==config.locationId)throw new Error('POS environment mismatch');

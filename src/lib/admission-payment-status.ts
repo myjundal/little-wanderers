@@ -1,4 +1,4 @@
-export type AdmissionPayment = { payment_status: string; price_cents: number; membership_applied?: boolean; founding_membership_applied?: boolean; infant_sibling_free?: boolean; checked_out?: boolean; checked_out_at?: string | null };
+export type AdmissionPayment = { payment_status: string; price_cents: number; payment_method?: string; membership_applied?: boolean; founding_membership_applied?: boolean; infant_sibling_free?: boolean; checked_out?: boolean; checked_out_at?: string | null };
 export const admissionIsPaid = (status: string) => ['paid', 'prepaid', 'walkin_paid', 'terminal_paid'].includes(status);
 export const admissionIsIncluded = (status: string) => ['covered', 'included', 'membership'].includes(status);
 export const admissionIsMembership = (visit: AdmissionPayment) => admissionIsIncluded(visit.payment_status)
@@ -6,7 +6,7 @@ export const admissionIsMembership = (visit: AdmissionPayment) => admissionIsInc
 export function admissionPaymentLabel(visit: AdmissionPayment) {
   if (visit.payment_status === 'pending') return 'Checking Square payment';
   if (visit.payment_status === 'review') return 'Check Square receipt — do not charge again';
-  if (admissionIsPaid(visit.payment_status)) return 'Paid';
+  if (admissionIsPaid(visit.payment_status)) return visit.payment_method === 'cash' ? 'Paid by cash' : 'Paid';
   if (admissionIsMembership(visit)) return 'Membership';
   if (visit.infant_sibling_free) return 'Infant admission included';
   if (admissionIsIncluded(visit.payment_status)) return 'Included';

@@ -63,6 +63,7 @@ export type SquareOrder = {
   id: string;
   location_id?: string;
   reference_id?: string;
+  metadata?: Record<string, string>;
   customer_id?: string;
   state?: string;
   total_money?: SquareMoney;
