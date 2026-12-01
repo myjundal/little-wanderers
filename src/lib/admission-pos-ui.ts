@@ -6,6 +6,7 @@ export type AdmissionVisit = {
   name: string;
   price_cents: number;
   payment_status: string;
+  payment_method?: 'cash';
   membership_applied?: boolean;
   founding_membership_applied?: boolean;
   infant_sibling_free?: boolean;

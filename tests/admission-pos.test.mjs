@@ -305,3 +305,79 @@ test('an unfinished same-day online checkout permits attendance but blocks a sec
  const launch=await m.load('src/lib/square-admission-pos.ts').startAdmissionPos(admin,[checkin,sibling],ids.user);
  assert.ok(launch.url); // An old abandoned checkout cannot block today's arrival.
 });
+
+function cashProvider({losePaymentResponse=false}={}) {
+ const orders=new Map(),payments=new Map(),calls=[];let lose=losePaymentResponse;
+ return {orders,payments,calls,fetch:async(url,options)=>{
+  const path=new URL(url).pathname;const body=options.body?JSON.parse(options.body):null;calls.push({path,body,method:options.method});
+  if(path==='/v2/orders'&&body){
+   if(!orders.has(body.idempotency_key))orders.set(body.idempotency_key,{...body.order,id:'cash-order',state:'OPEN',total_money:body.order.line_items[0].base_price_money,tenders:[]});
+   return Response.json({order:orders.get(body.idempotency_key)});
+  }
+  if(path==='/v2/payments'&&body){
+   assert.equal(body.source_id,'CASH');assert.deepEqual(body.cash_details.buyer_supplied_money,body.amount_money);
+   if(!payments.has(body.idempotency_key))payments.set(body.idempotency_key,{id:'cash-payment',source_type:'CASH',status:'COMPLETED',location_id:body.location_id,order_id:body.order_id,amount_money:body.amount_money,note:body.note,created_at:date,updated_at:date});
+   const order=[...orders.values()][0];order.state='COMPLETED';order.tenders=[{payment_id:'cash-payment'}];
+   if(lose){lose=false;throw Error('Connection lost after cash receipt was saved');}
+   return Response.json({payment:payments.get(body.idempotency_key)});
+  }
+  if(path==='/v2/payments')return Response.json({payments:[...payments.values()]});
+  if(path.startsWith('/v2/orders/'))return Response.json({order:[...orders.values()][0]});
+  if(path.startsWith('/v2/payments/'))return Response.json({payment:[...payments.values()][0]});
+  throw Error('Unexpected provider call '+path);
+ }};
+}
+async function cashDatabase(t){const result=await database(t);await result.db.exec('alter table membership_events add column created_by_user_id uuid,add column created_by_role text');return result;}
+
+test('cash receipt uses the frozen family amount, audited operator and normal paid fulfillment',async t=>{
+ const {db,admin}=await cashDatabase(t),provider=cashProvider();
+ const m=modules(provider.fetch);const pos=m.load('src/lib/square-admission-pos.ts');
+ const result=await pos.startAdmissionPos(admin,[checkin,sibling],ids.user,'CASH','owner');
+ assert.equal(result.status,'paid');assert.equal(result.payment_method,'cash');
+ assert.equal(provider.orders.size,1);assert.equal(provider.payments.size,1);
+ assert.equal([...provider.payments.values()][0].amount_money.amount,2600);
+ const saved=(await db.query('select payment_status,square_order_id from checkins where id=any($1)',[[checkin,sibling]])).rows;
+ assert.ok(saved.every(row=>row.payment_status==='paid'&&row.square_order_id==='cash-order'));
+ const audit=(await db.query("select * from membership_events where action='admission_cash_payment'")).rows[0];
+ assert.equal(audit.created_by_user_id,ids.user);assert.equal(audit.created_by_role,'owner');
+ assert.equal(JSON.parse(audit.notes).amount_cents,2600);
+ assert.equal(m.load('src/lib/admission-payment-status.ts').admissionPaymentLabel({payment_status:'paid',price_cents:1600,payment_method:'cash'}),'Paid by cash');
+ const api=modules(provider.fetch,{}, {'@/lib/authz':{requireStaffContext:async()=>({ok:true,admin,user:{id:ids.user},role:'owner'})},'@/lib/admission-checkout':{getAdmissionCheckouts:async()=>new Map()}}).load('src/app/api/admin/admission/pos/route.ts');
+ const shown=await (await api.GET()).json();
+ assert.equal(shown.ok,true);assert.equal(shown.visits.filter(v=>v.payment_method==='cash').length,2);
+});
+
+test('cash retry after an uncertain provider response reuses one receipt and blocks a card launch or cancellation',async t=>{
+ const {db,admin}=await cashDatabase(t),provider=cashProvider({losePaymentResponse:true});
+ const pos=modules(provider.fetch).load('src/lib/square-admission-pos.ts');
+ await assert.rejects(pos.startAdmissionPos(admin,[checkin,sibling],ids.user,'CASH','staff'),/Connection lost/);
+ const sale=(await db.query('select * from admission_pos_sales')).rows[0];
+ assert.equal(sale.order_id,`cash:${sale.id}`);
+ assert.equal((await pos.startAdmissionPos(admin,[checkin,sibling],ids.user)).url,null);
+ await assert.rejects(pos.recoverAdmissionPos(admin,sale,ids.user,true),/Retry cash recording/);
+ await assert.rejects(pos.startAdmissionPos(admin,[checkin,sibling],ids.other,'CASH'),/already in progress/);
+ assert.equal((await pos.startAdmissionPos(admin,[checkin,sibling],ids.user,'CASH')).status,'paid');
+ assert.equal(provider.payments.size,1);assert.equal(provider.orders.size,1);
+ assert.equal((await db.query("select count(*)::int n from checkins where payment_status='paid'")).rows[0].n,2);
+});
+
+test('shared refresh completes an interrupted cash recording with its cash audit',async t=>{
+ const {db,admin}=await cashDatabase(t),provider=cashProvider({losePaymentResponse:true});
+ const pos=modules(provider.fetch).load('src/lib/square-admission-pos.ts');
+ await assert.rejects(pos.startAdmissionPos(admin,[checkin,sibling],ids.user,'CASH','owner'),/Connection lost/);
+ const sale=(await db.query('select * from admission_pos_sales')).rows[0];
+ assert.equal((await pos.refreshAdmissionPosSales(admin,[sale])).get(sale.id),'paid');
+ assert.equal((await db.query('select created_by_role from membership_events')).rows[0].created_by_role,'owner');
+ assert.equal(provider.payments.size,1);
+});
+
+test('cash mode refuses an existing card checkout and requires explicit cash confirmation at the staff API',async t=>{
+ const {admin}=await cashDatabase(t),provider=cashProvider();
+ const pos=modules(provider.fetch).load('src/lib/square-admission-pos.ts');
+ await pos.startAdmissionPos(admin,[checkin,sibling],ids.user);
+ await assert.rejects(pos.startAdmissionPos(admin,[checkin,sibling],ids.user,'CASH'),/card checkout is already open/);
+ assert.equal(provider.payments.size,0);
+ const api=modules(provider.fetch,{}, {'@/lib/authz':{requireStaffContext:async()=>({ok:true,admin,user:{id:ids.user},role:'staff'})}}).load('src/app/api/admin/admission/pos/route.ts');
+ const response=await api.POST({json:async()=>({mode:'cash',checkin_ids:[checkin,sibling]})});
+ assert.equal(response.status,409);assert.match((await response.json()).error,/Confirm/);
+});
