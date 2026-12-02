@@ -4,6 +4,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { freeInfantSiblingIds, isInfantSibling } from '@/lib/infant-sibling-pricing';
 import { getPartyDateKey, toPartyDateTimeIso } from '@/lib/party-config';
 import { applyFoundingAdmissionCoverage } from '@/lib/founding-admission-coverage';
+import { applyAdmissionCredits } from '@/lib/admission-credits';
 
 type Person = { id: string; household_id: string; role?: string; birthdate?: string | null };
 type Visit = { id: string; person_id: string; price_cents: number; payment_status: string; checked_in_at: string; square_environment?: string | null };
@@ -61,5 +62,6 @@ export async function readInfantSiblingAdmission(admin: SupabaseClient, checkinI
   if (rows.error || (rows.data?.length ?? 0) > 100) throw new Error('Unable to verify today’s admission. Refresh first.');
   const visits = rows.data ?? [];
   const covered = await applyFoundingAdmissionCoverage(admin, visits, people.data, environment);
-  return { householdId: families[0], visits, priced: projectInfantSiblingAdmission(covered, people.data, environment) };
+  const priced = projectInfantSiblingAdmission(covered, people.data, environment);
+  return { householdId: families[0], visits, priced: await applyAdmissionCredits(admin, priced, people.data, environment) };
 }

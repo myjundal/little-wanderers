@@ -20,6 +20,7 @@ const fields = {
   classCheckouts: ['square_checkout_attempts', 'id,kind,status,environment,order_id,expected_amount_cents,payload'],
   classPrograms: ['class_series_programs', 'id,title,class_ids'],
   classMappings: ['square_catalog_mappings', 'entity_key,variation_id,program_key'],
+  admissionCreditJournals: ['webhook_log', 'id,event_id,payload'],
 } as const;
 
 /** Keyset paging avoids silently dropping records after PostgREST's row cap.
@@ -40,6 +41,7 @@ export async function loadRevenueSources(admin: SupabaseClient) {
         if (key === 'partyCashPayments') query = query.eq('action', 'party_cash_payment');
         if (key === 'partyReceiptLinks') query = query.eq('action', 'party_receipt_link');
         if (key === 'classMappings') query = query.eq('kind', 'class').eq('environment', 'production');
+        if (key === 'admissionCreditJournals') query = query.eq('provider', 'admission_credit:production');
         if (cursor) query = query.gt(cursorField, cursor);
         const { data, error } = await query;
         if (error || !data) throw new Error('Source query failed.');

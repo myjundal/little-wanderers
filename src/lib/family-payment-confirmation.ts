@@ -9,6 +9,7 @@ import { admissionIsIncluded, admissionIsPaid } from '@/lib/admission-payment-st
 import { getPartyDateKey, toPartyDateTimeIso } from '@/lib/party-config';
 import { reconcilePaidFamily, type FamilyLinkResult } from '@/lib/paid-family-reconciliation';
 import { syncFoundingSubscription } from '@/lib/founding-square';
+import { applyAdmissionCredits } from '@/lib/admission-credits';
 
 const checked = <T>(result: { data: T; error: unknown }) => { if (result.error) throw new Error('Unable to confirm family payment. Refresh and retry.'); return result.data as NonNullable<T>; };
 export async function confirmFamilyPayment(admin: SupabaseClient, requestedId: string, actor: string, now = new Date(), allowIncoming = true, expectedTarget?: string): Promise<{ status: string; family_link: string; household_id: string; payment_status?: string }> {
@@ -68,7 +69,7 @@ export async function confirmFamilyPayment(admin: SupabaseClient, requestedId: s
     }
   }
   const covered = await applyFoundingAdmissionCoverage(admin, prepaid, people, environment);
-  const priced = projectInfantSiblingAdmission(covered, people, environment).filter(visit => children.has(visit.person_id));
+  const priced = (await applyAdmissionCredits(admin, projectInfantSiblingAdmission(covered, people, environment), people, environment)).filter(visit => children.has(visit.person_id));
   if (priced.some(visit => visit.payment_status === 'review')) return { status: 'review', family_link: 'none', household_id: householdId };
   if (priced.some(visit => !admissionIsPaid(visit.payment_status) && !admissionIsIncluded(visit.payment_status)))
     return { status: 'pending', family_link: 'none', household_id: householdId };
