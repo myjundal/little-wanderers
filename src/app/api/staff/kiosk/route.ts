@@ -6,6 +6,8 @@ import { getCurrentUserRole } from '@/lib/authz';
 import { getKioskDevice, KIOSK_DEVICE_COOKIE, KIOSK_SESSION_COOKIE, kioskCookieOptions, sameOrigin } from '@/lib/staff-kiosk';
 import { validStaffPin, verifyStaffPin, staffTokenHash, newStaffToken } from '@/lib/staff-pin';
 import { resumeKioskShift } from '@/lib/staff-kiosk-recovery';
+import { OWNER_KIOSK_COOKIE_MAX_AGE } from '@/lib/staff-kiosk-policy';
+import { refreshOwnerKioskCookies } from '@/lib/staff-kiosk-cookies';
 export const dynamic = 'force-dynamic';
 const fail = (error: string, status = 400) => NextResponse.json({ ok: false, error }, { status, headers: { 'Cache-Control': 'no-store' } });
 export async function GET() {
@@ -16,9 +18,11 @@ export async function GET() {
   if (error) return fail('Unable to load staff login. Run the staff timeclock migration.', 503);
   const { data: { user } } = await (await createServerSupabaseClient()).auth.getUser();
   const identity = await getCurrentUserRole();
-  return NextResponse.json({ ok: true, paired: true, device_name: device.name, personal_session: Boolean(user), signed_in: identity.isKiosk,
+  const response = NextResponse.json({ ok: true, paired: true, device_name: device.name, personal_session: Boolean(user), signed_in: identity.isKiosk, persistent_owner: Boolean(identity.isOwnerKiosk),
     next: identity.isKiosk ? (['staff', 'owner', 'admin'].includes(identity.role ?? '') ? '/staff/dashboard' : '/teaching') : null,
     has_shift_session: Boolean((await cookies()).get(KIOSK_SESSION_COOKIE)?.value), staff: (data ?? []).map(row => ({ id: row.user_id, name: row.display_name })) }, { headers: { 'Cache-Control': 'no-store' } });
+  if (identity.isOwnerKiosk) await refreshOwnerKioskCookies(response);
+  return response;
 }
 export async function POST(req: Request) {
   if (!sameOrigin(req)) return fail('Invalid request origin.', 403);
@@ -54,6 +58,8 @@ export async function POST(req: Request) {
   const roles = [primary?.role, ...(extra ?? []).map(row => row.role)];
   if (!roles.some(role => ['staff','instructor','owner','admin'].includes(role))) return fail('Staff access has been removed.', 403);
   const token = newStaffToken();
+  const owner = roles.includes('owner');
+  const sessionCookieOptions = { ...kioskCookieOptions, maxAge: owner ? OWNER_KIOSK_COOKIE_MAX_AGE : 7 * 86400 };
   let resumed;
   try {
     resumed = await resumeKioskShift(admin, { userId: body.user_id, deviceId: device.id, sessionHash: staffTokenHash(token), pinVersion: attempt.pin_version });
@@ -62,12 +68,14 @@ export async function POST(req: Request) {
   }
   if (resumed) {
     const response = NextResponse.json({ ...resumed, next: roles.some(role => ['staff','owner','admin'].includes(role)) ? '/staff/dashboard' : '/teaching' });
-    response.cookies.set(KIOSK_SESSION_COOKIE, token, { ...kioskCookieOptions, maxAge: 7 * 86400 });
+    response.cookies.set(KIOSK_SESSION_COOKIE, token, sessionCookieOptions);
+    if (owner) response.cookies.set(KIOSK_DEVICE_COOKIE, deviceToken, sessionCookieOptions);
     return response;
   }
   const { data: result, error: clockError } = await admin.rpc('staff_kiosk_clock_in', { p_device_hash: staffTokenHash(deviceToken), p_user_id: body.user_id, p_session_hash: staffTokenHash(token), p_pin_version: attempt.pin_version });
   if (clockError || !result?.ok) return fail(result?.error ?? 'Could not record clock-in. Please try again.', 409);
   const response = NextResponse.json({ ok: true, clock_in: result.clock_in, next: roles.some(role => ['staff','owner','admin'].includes(role)) ? '/staff/dashboard' : '/teaching' });
-  response.cookies.set(KIOSK_SESSION_COOKIE, token, { ...kioskCookieOptions, maxAge: 7 * 86400 });
+  response.cookies.set(KIOSK_SESSION_COOKIE, token, sessionCookieOptions);
+  if (owner) response.cookies.set(KIOSK_DEVICE_COOKIE, deviceToken, sessionCookieOptions);
   return response;
 }

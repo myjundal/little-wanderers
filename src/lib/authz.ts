@@ -27,12 +27,13 @@ export async function getCurrentUserRole() {
   ]);
   if (error && error.code !== '42P01' && error.code !== 'PGRST205') throw new Error('Unable to load account permissions.');
   let roles = [...new Set([roleRow?.role, ...(extraRoles ?? []).map(row => row.role)].filter((value): value is string => Boolean(value)))];
+  const isOwnerKiosk = Boolean(kiosk && roles.includes('owner'));
   if (kiosk) {
     if (!roles.some(value => ['owner','admin','staff','instructor'].includes(value))) return { user: null, role: null, roles: [], isKiosk: false };
     roles = [...new Set([...roles.filter(value => value === 'staff' || value === 'instructor'), ...(['owner','admin'].some(value => roles.includes(value)) ? ['staff'] : [])])];
   }
   const role = ['owner', 'admin', 'staff', 'instructor', 'user'].find(value => roles.includes(value)) ?? null;
-  return { user, role, roles, isKiosk: Boolean(kiosk) };
+  return { user, role, roles, isKiosk: Boolean(kiosk), isOwnerKiosk };
 }
 
 export async function requireStaffContext() {

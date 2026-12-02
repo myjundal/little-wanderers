@@ -34,6 +34,7 @@ function kioskAuth(primary, extra=[], kiosk=true) {
 test('owner PIN session is limited to staff and cannot access owner controls',async()=>{
  const api=kioskAuth('owner',['instructor']); const ctx=await api.getCurrentUserRole();
  assert.equal(ctx.role,'staff'); assert.equal(ctx.isKiosk,true);
+ assert.equal(ctx.isOwnerKiosk,true);
  assert.equal((await api.requireOwnerContext()).response.status,403);
  assert.equal((await api.requireTeachingContext()).ok,true);
 });

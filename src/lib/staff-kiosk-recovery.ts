@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { logger } from '@/lib/logger';
+import { hasCurrentOwnerRole } from '@/lib/staff-kiosk-policy';
 
 /** Called only after the registered device, PIN and current staff role are verified. */
 export async function resumeKioskShift(admin: SupabaseClient, input: {
@@ -13,12 +14,13 @@ export async function resumeKioskShift(admin: SupabaseClient, input: {
   const { data: previous, error: sessionError } = await admin.from('staff_kiosk_sessions')
     .select('expires_at').eq('token_hash', shift.session_hash).maybeSingle();
   if (sessionError) throw new Error('Unable to check your shift session. Please try again.');
-  if (!previous || new Date(previous.expires_at).getTime() <= Date.now()) {
+  if (!previous || (!(new Date(previous.expires_at).getTime() > Date.now()) && !await hasCurrentOwnerRole(admin, input.userId))) {
     throw new Error('Your previous shift has expired. Ask the owner to resolve the open timecard before clocking in.');
   }
 
   // A replacement session has no access until it owns the existing open timecard.
-  // Preserve the original expiry as well as clock-in; recovery does not extend a shift.
+  // Preserve expiry and clock-in. Current owners can use an expired session;
+  // removing their owner role immediately restores the original expiry check.
   const { error: createError } = await admin.from('staff_kiosk_sessions').insert({
     token_hash: input.sessionHash, user_id: input.userId, device_id: input.deviceId,
     pin_version: input.pinVersion, expires_at: previous.expires_at,

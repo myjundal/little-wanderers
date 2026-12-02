@@ -13,7 +13,10 @@ async function fixture(t) {
   const db = new PGlite(); t.after(() => db.close());
   await db.exec(`create role anon; create role authenticated; create role service_role;
     create schema auth; create table auth.users(id uuid primary key);
-    insert into auth.users values ('${user}'), ('${other}');`);
+    insert into auth.users values ('${user}'), ('${other}');
+    create table roles(id uuid primary key, role text);
+    create table user_roles(user_id uuid, role text);
+    insert into roles values ('${user}','staff'),('${other}','staff');`);
   await db.exec(fs.readFileSync('db/migrations/20261016_staff_timeclock.sql', 'utf8'));
   await db.exec(`insert into staff_profiles(user_id,display_name,pin_hash,pin_version,failed_attempts) values
     ('${user}','Employee','hash',1,4),('${other}','Other','hash',1,0);
@@ -65,6 +68,63 @@ test('expired shifts need owner review and do not receive a longer login', async
   await db.exec("update staff_kiosk_sessions set expires_at=now()-interval '1 minute'");
   await assert.rejects(resume(), /owner.*open timecard/);
   assert.equal((await db.query('select count(*)::int n from staff_kiosk_sessions')).rows[0].n, 1);
+});
+
+function kioskIdentity(admin, deviceToken = 'old-device', sessionToken = 'old-session') {
+  return loadSquareModules({ mocks: {
+    'next/headers': { cookies: async () => ({ get: name => ({ value: name === 'lw_staff_device' ? deviceToken : sessionToken }) }) },
+    '@/lib/supabase/admin': { createAdminSupabaseClient: () => admin },
+    '@/lib/staff-pin': { staffTokenHash: value => value },
+  } }).load('src/lib/staff-kiosk.ts').getKioskIdentity;
+}
+
+test('only current owners can keep and recover an expired login, without changing hours or extending staff expiry', async t => {
+  const { db, admin, resume } = await fixture(t);
+  await db.exec("update staff_kiosk_sessions set expires_at=now()-interval '30 days'");
+  const original = (await db.query('select * from staff_time_entries')).rows[0];
+  const identity = kioskIdentity(admin);
+  for (const role of ['staff', 'admin', 'instructor', 'user']) {
+    await db.query('update roles set role=$1 where id=$2', [role, user]);
+    assert.equal(await identity(), null, role);
+    await assert.rejects(resume(), /owner.*open timecard/, role);
+  }
+  await db.query("update roles set role='owner' where id=$1", [user]);
+  assert.equal((await identity()).user_id, user);
+  await db.query("update roles set role='staff' where id=$1", [user]);
+  await db.query("insert into user_roles values ($1,'owner')", [user]);
+  assert.equal((await identity()).user_id, user, 'additional current owner role also qualifies');
+  assert.equal((await resume()).resumed, true);
+  const current = kioskIdentity(admin, 'new-device', 'new-session');
+  assert.equal((await current()).user_id, user);
+  assert.equal(await identity(), null, 'the old token stays revoked');
+  const after = (await db.query('select * from staff_time_entries')).rows;
+  assert.equal(after.length, 1);
+  assert.equal(after[0].clock_in.getTime(), original.clock_in.getTime());
+  assert.equal(after[0].clock_out, null);
+  const sessions = (await db.query('select expires_at from staff_kiosk_sessions')).rows;
+  assert.equal(sessions[0].expires_at.getTime(), sessions[1].expires_at.getTime());
+  await db.exec('delete from user_roles');
+  assert.equal(await current(), null, 'removing owner role restores the original expiry immediately');
+});
+
+test('persistent owner login still requires an active registered device, profile, current PIN and open unrevoked shift', async t => {
+  const { db, admin } = await fixture(t);
+  await db.query("update roles set role='owner' where id=$1", [user]);
+  await db.exec("update staff_kiosk_sessions set expires_at=now()-interval '1 day'");
+  const identity = kioskIdentity(admin);
+  for (const [deny, restore] of [
+    ["update staff_profiles set active=false", "update staff_profiles set active=true"],
+    ["update staff_profiles set pin_version=2", "update staff_profiles set pin_version=1"],
+    ["update staff_kiosk_devices set active=false", "update staff_kiosk_devices set active=true"],
+    ["update staff_kiosk_sessions set revoked_at=now()", "update staff_kiosk_sessions set revoked_at=null"],
+    ["update staff_time_entries set clock_out=now()", "update staff_time_entries set clock_out=null"],
+  ]) {
+    assert.equal((await identity()).user_id, user);
+    await db.exec(deny); assert.equal(await identity(), null, deny); await db.exec(restore);
+  }
+  const from = admin.from.bind(admin);
+  admin.from = table => table === 'roles' ? { select() { return this; }, eq() { return this; }, maybeSingle: async () => ({ error: { message: 'Unavailable' } }) } : from(table);
+  assert.equal(await identity(), null, 'owner lookup failures do not bypass expiry');
 });
 test('clock-out racing recovery never reopens or duplicates a timecard', async t => {
   const { db, admin, api } = await fixture(t);
