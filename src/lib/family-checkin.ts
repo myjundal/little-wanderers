@@ -49,7 +49,9 @@ export async function checkInFamily(context: Context, ids: unknown, source: unkn
         const saved = pricing.visits.find(row => row.id === entry.checkin_id);
         const priced = pricing.priced.find(row => row.id === entry.checkin_id);
         if (!saved || !priced) throw new Error('Check-in needs refresh.');
-        if (priced.founding_membership_applied) {
+        if (priced.admission_credit_applied) {
+          // The credit journal already persisted this prepaid check-in.
+        } else if (priced.founding_membership_applied) {
           const corrected = await context.admin.from('checkins').update({ price_cents: 0, payment_status: 'covered', membership_applied: true })
             .eq('id', entry.checkin_id).eq('payment_status', 'due').is('square_order_id', null).select('id');
           if (corrected.error || !corrected.data?.length) throw new Error('Membership check-in needs refresh.');

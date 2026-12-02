@@ -8,6 +8,7 @@ import { startAdmissionPos, verifyAdmissionPos, recoverAdmissionPos, reconcileAd
 import { getPartyDateKey, toPartyDateTimeIso } from '@/lib/party-config';
 import { isUuid } from '@/lib/open-play-reservations';
 import { getAdmissionCheckouts } from '@/lib/admission-checkout';
+import { applyAdmissionCredits } from '@/lib/admission-credits';
 export const dynamic = 'force-dynamic';
 
 async function saleFamily(admin: Awaited<ReturnType<typeof requireStaffContext>> & { ok: true }, sale: PosSale) {
@@ -73,7 +74,9 @@ export async function GET(req: Request) {
   let membershipCovered;
   try { membershipCovered = await applyFoundingAdmissionCoverage(c.admin, prepaid, people ?? [], squareEnvironment(), frozen); }
   catch { return Response.json({ ok: false, error: 'Unable to verify membership coverage. Refresh before collecting admission.' }, { status: 503 }); }
-  const included = projectInfantSiblingAdmission(membershipCovered,people ?? [],squareEnvironment(),frozen);
+  let included;
+  try { included = await applyAdmissionCredits(c.admin, projectInfantSiblingAdmission(membershipCovered,people ?? [],squareEnvironment(),frozen), people ?? [], squareEnvironment(), frozen); }
+  catch { return Response.json({ok:false,error:'Unable to verify admission credit. Refresh before collecting payment.'},{status:503}); }
   const priced = included.map(row=>{
     const sale = openSales.find(sale=>sale.checkin_ids?.includes(row.id));
     return sale && row.payment_status==='due' && row.price_cents>0 ? {...row,payment_status:settled.get(sale.id)==='review'?'review':'pending'} : row;

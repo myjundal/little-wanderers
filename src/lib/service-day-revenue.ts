@@ -30,6 +30,7 @@ export type RevenueSources = {
   partyReceiptLinks?: { id: string; household_id: string; created_by_user_id: string; created_by_role: string; notes: string }[];
   classPrograms?: RevenueClassProgram[]; classMappings?: RevenueClassMapping[];
   people?: { id: string; role: string | null }[];
+  admissionCreditJournals?: import('@/lib/admission-credits').AdmissionCreditJournal[];
 };
 export type RevenueCharge = { order_id: string; amount_cents: number; known_refund_cents?: number };
 export type RevenueCashPayment = { id: string; amount_cents: number; paid_at: string };
@@ -64,6 +65,18 @@ export function revenueServices(data: RevenueSources) {
   const visits = data.visits.filter(row => production(row.square_environment));
   const slots = new Map(data.slots.map(row => [row.id, row]));
   const bookings = data.bookings.filter(row => production(row.payment_environment));
+  const transferred = new Map<string, number>();
+  for (const journal of data.admissionCreditJournals ?? []) {
+    if (journal.payload?.version !== 1 || journal.payload.environment !== 'production' || journal.payload.household_id !== journal.event_id) continue;
+    for (const credit of journal.payload.credits ?? []) {
+      const visit = visits.find(v => v.id === credit.checkin_id && v.household_id === journal.event_id && v.person_id === credit.person_id
+        && v.payment_status === 'prepaid' && v.square_order_id === credit.source_order_id && v.price_cents === credit.applied_cents);
+      const source = bookings.find(b => b.id === credit.source_reservation_id && b.household_id === journal.event_id
+        && b.status === 'cancelled' && b.payment_status === 'paid' && b.square_order_id === credit.source_order_id);
+      if (credit.state === 'redeemed' && visit && source && Number.isSafeInteger(credit.applied_cents) && credit.applied_cents! > 0)
+        transferred.set(source.id, (transferred.get(source.id) ?? 0) + credit.applied_cents!);
+    }
+  }
   const forBooking = (row: RevenueBooking) => visits.filter(visit => visit.household_id === row.household_id && row.child_ids.includes(visit.person_id)
     && day(visit.checked_in_at) === day(slots.get(row.slot_id)?.starts_at));
   const newService = (service: RevenueService) => {
@@ -82,7 +95,9 @@ export function revenueServices(data: RevenueSources) {
     if (row.square_order_id && row.payment_environment !== 'production') service.issues.push('The payment environment is not verified.');
     if (included(row.payment_status)) service.expected_cents = 0;
     if (service.cancelled) {
-      if (row.square_order_id && row.payment_environment === 'production') service.charges.push({ order_id: row.square_order_id, amount_cents: row.amount_cents });
+      const remaining = row.amount_cents - (transferred.get(row.id) ?? 0);
+      if (remaining < 0) service.issues.push('Transferred admission credit exceeds the original payment.');
+      if (row.square_order_id && row.payment_environment === 'production' && remaining > 0) service.charges.push({ order_id: row.square_order_id, amount_cents: remaining });
       continue;
     }
     const ambiguous = matches.some(visit => consumed.has(visit.id) || bookings.filter(other => other.status !== 'cancelled' && other.household_id === row.household_id
