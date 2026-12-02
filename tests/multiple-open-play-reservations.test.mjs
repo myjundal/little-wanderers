@@ -36,7 +36,7 @@ function apiHarness(existingSlot, familyError = null) {
     '@/lib/soft-opening-family': { saveSoftOpeningFamily: async () => { if (familyError) throw familyError; return { childIds: ['child'], memberships: [], guardianName: 'Parent', children: [{name:'Child'}] }; } },
     '@/lib/soft-opening-pricing': { softOpeningAmount: () => 1600 },
     '@/lib/open-play-quote': {}, '@/lib/party-config': loadModule('src/lib/party-config.ts'),
-    '@/lib/private-party-open-play': { readPrivatePartyDays: async () => [], overlapsPrivateParty: () => false },
+    '@/lib/private-party-open-play': { readPrivatePartyDays: async () => [], overlapsPrivateParty: () => false, privatePartyClosingToConfirm: () => null },
     '@/lib/admin-notifications': { sendOpenPlayReservationNotification: async () => ({ok:true}) },
     '@/lib/open-play-confirmation': { sendOpenPlayConfirmation: async () => ({ok:true}) },
     '@/lib/logger': { logger: { warn() {}, error() {} } },
@@ -64,6 +64,7 @@ test('all upcoming visits remain visible alongside the booking form, with indepe
   const state=[data,false,'','','2026-11-19',slotId,'Parent','Family',[{id:'child',name:'Child',selected:true}],'1','counter','',false];
   let i=0; const requests=[];
   const Component = loadModule('src/components/soft-opening/SoftOpeningReservation.tsx', {
+    '@/lib/private-party-open-play': loadModule('src/lib/private-party-open-play.ts', { '@/lib/party-config': loadModule('src/lib/party-config.ts') }),
     react:{...React,useEffect(){},useCallback:fn=>fn,useState:initial=>{const index=i++;return [state[index]??initial,next=>{state[index]=typeof next==='function'?next(state[index]):next;}];}},
     '@/components/waivers/BookingWaiverNextStep': () => null, 'next/link':'a','next/image':'img','./soft-opening.module.css':{},'@/lib/open-play-reservations':policy,
     '@/lib/birthdate':loadModule('src/lib/birthdate.ts'),'@/lib/open-play-birthdate':{parseOpenPlayBirthdate:value=>loadModule('src/lib/birthdate.ts').parseBirthdate(value ?? '')},'@/lib/soft-opening-pricing':{softOpeningAmount:()=>1600},

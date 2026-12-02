@@ -2,18 +2,30 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getPartyDateKey, toPartyDateTimeIso } from '@/lib/party-config';
 
 export const PARTY_PRIVACY_UPDATED_EVENT = 'party-privacy-updated';
-export type PrivatePartyDay = { date: string; starts_at: string; ends_at: string };
+export type PrivatePartyDay = { date: string; starts_at: string; ends_at: string; arrival_cutoff?: string };
 type VisitWindow = { id: string; starts_at: string; ends_at: string };
 
 export function privatePartyWindow(partyStart: string): PrivatePartyDay {
   const date = getPartyDateKey(partyStart);
   // Owner-requested November 22 schedule: last arrival 1–2 PM, public close 3 PM.
   const closingHour = date === '2026-11-22' ? 15 : 16;
-  return { date, starts_at: toPartyDateTimeIso(date, closingHour), ends_at: toPartyDateTimeIso(date, 18) };
+  return { date, starts_at: toPartyDateTimeIso(date, closingHour), ends_at: toPartyDateTimeIso(date, 18), arrival_cutoff: toPartyDateTimeIso(date, closingHour - 1) };
+}
+
+export function privatePartyArrivalCutoff(day: PrivatePartyDay) {
+  return day.arrival_cutoff ?? new Date(Date.parse(day.starts_at) - 3600000).toISOString();
 }
 
 export function overlapsPrivateParty(slot: Pick<VisitWindow, 'starts_at' | 'ends_at'>, days: PrivatePartyDay[]) {
-  return days.some(day => Date.parse(slot.starts_at) < Date.parse(day.ends_at) && Date.parse(slot.ends_at) > Date.parse(day.starts_at));
+  return days.some(day => Date.parse(slot.starts_at) < Date.parse(day.ends_at) && Date.parse(slot.ends_at) > Date.parse(privatePartyArrivalCutoff(day)));
+}
+
+/** The final arrival hour needs agreement to the shorter stay, including members. */
+export function privatePartyClosingToConfirm(slot: Pick<VisitWindow, 'starts_at' | 'ends_at'>, days: PrivatePartyDay[]) {
+  const day = days.find(day => getPartyDateKey(slot.starts_at) === day.date);
+  if (!day) return null;
+  const cutoff = Date.parse(privatePartyArrivalCutoff(day)), end = Date.parse(slot.ends_at);
+  return end <= cutoff && end > cutoff - 3600000 && Date.parse(slot.starts_at) < cutoff ? day.starts_at : null;
 }
 
 export async function readPrivatePartyDays(admin: SupabaseClient, windows: VisitWindow[]): Promise<PrivatePartyDay[]> {
@@ -32,7 +44,7 @@ export async function readPrivatePartyConflicts(admin: SupabaseClient, partyStar
   const window = privatePartyWindow(partyStart);
   const result = await admin.from('open_play_reservations')
     .select('id,household_id,child_count,adult_count,slot:open_play_reservation_slots!inner(starts_at,ends_at)')
-    .eq('status', 'reserved').lt('slot.starts_at', window.ends_at).gt('slot.ends_at', window.starts_at).order('created_at').limit(1000);
+    .eq('status', 'reserved').lt('slot.starts_at', window.ends_at).gt('slot.ends_at', privatePartyArrivalCutoff(window)).order('created_at').limit(1000);
   if (result.error || (result.data?.length ?? 0) >= 1000) throw new Error('Unable to read existing Open Play reservations.');
   const rows = result.data ?? [];
   if (!rows.length) return [];

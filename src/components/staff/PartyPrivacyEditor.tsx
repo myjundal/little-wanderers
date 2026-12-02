@@ -43,7 +43,7 @@ export default function PartyPrivacyEditor({ booking, disabled = false }: { book
       setPrivate(result.item.is_private); setConflicts(result.conflicts ?? []);
       setMessage(!result.conflicts_available
         ? 'Private setting saved. Unable to check existing reservations; refresh and review Open Play before the party.'
-        : result.item.is_private ? 'Private party saved. New Open Play arrivals from 4–6pm are blocked; earlier guests must finish by 4pm.'
+        : result.item.is_private ? 'Private party saved. New arrivals end at 3pm; Open Play ends at 4pm. The 2–3pm window asks families to confirm the shorter visit.'
         : 'Private setting removed. Manually closed times remain closed.');
       window.dispatchEvent(new CustomEvent(PARTY_PRIVACY_UPDATED_EVENT, { detail: result.item }));
     } catch (cause) {
@@ -56,12 +56,12 @@ export default function PartyPrivacyEditor({ booking, disabled = false }: { book
       <input type="checkbox" checked={isPrivate} disabled={busy || disabled} onChange={event => void save(event.target.checked)} />
       Private party · exclusive use 4–6pm
     </label>
-    <p>Checking this ends Open Play at 4pm on the party date and blocks new 4–6pm reservations. The block follows date changes and ends if this party is cancelled or unchecked.</p>
+    <p>Checking this ends new arrivals at 3pm and Open Play at 4pm on the party date. The last arrival window is 2–3pm, with confirmation of the 4pm closing time. The block follows date changes and ends if this party is cancelled or unchecked.</p>
     <p>Existing reservations are kept. Manually closed times stay closed when you uncheck this.</p>
     {error && <p className={styles.error} role="alert">{error}</p>}
     <p className={styles.feedback} role="status" aria-live="polite">{busy ? 'Saving private setting…' : message}</p>
     {conflicts.length > 0 && <div role="alert">
-      <strong>{conflicts.length} existing Open Play reservation{conflicts.length === 1 ? '' : 's'} overlap 4–6pm. Contact these families to arrange changes; nothing was cancelled.</strong>
+      <strong>{conflicts.length} existing Open Play reservation{conflicts.length === 1 ? '' : 's'} overlap the 3pm arrival cutoff. Contact these families to arrange changes; nothing was cancelled.</strong>
       <ul>{conflicts.map(item => <li key={item.id}><Link href={`/staff/families/${item.household_id}`}>{item.household_name}</Link> · {item.child_count} children / {item.adult_count} adults</li>)}</ul>
     </div>}
   </section>;

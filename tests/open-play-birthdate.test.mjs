@@ -17,7 +17,7 @@ test('actual birthdays reject future/invalid dates using the Eastern check-in da
 });
 
 function familyHarness(children = []) {
-  const tables = { people: children.map(c => ({ household_id: ids.household, role: 'child', ...c })), founding_memberships: [], waivers: [{ id: 'signed', agreement_snapshot: { original: true } }] };
+  const tables = { people: children.map(c => ({ household_id: ids.household, role: 'child', ...c })), founding_memberships: [], membership_events: [], waivers: [{ id: 'signed', agreement_snapshot: { original: true } }] };
   const admin = memoryAdmin(tables);
   const guardianWrites = [];
   const modules = loadSquareModules({ mocks: {
@@ -82,6 +82,7 @@ function componentHarness({ paymentStatus, estimatedBirthday = false, staleReser
   let releaseReservations;
   const state=[],effects=[],requests=[],navigations=[];let i=0,mounted=false;
   const Component=loadModule('src/components/soft-opening/SoftOpeningReservation.tsx',{
+    '@/lib/private-party-open-play': loadModule('src/lib/private-party-open-play.ts', { '@/lib/party-config': loadModule('src/lib/party-config.ts') }),
     react:{...React,useState(initial){const n=i++;if(!(n in state))state[n]=initial;return[state[n],value=>{state[n]=typeof value==='function'?value(state[n]):value;}];},useCallback:fn=>fn,useEffect:fn=>{if(!mounted)effects.push(fn);}},
     '@/components/waivers/BookingWaiverNextStep': () => null, 'next/link':'a','next/image':()=>null,'./soft-opening.module.css':{},'@/lib/birthdate':formatting,'@/lib/open-play-birthdate':birthdates,'@/lib/open-play-reservations':policy,'@/lib/soft-opening-pricing':{softOpeningAmount:()=>1600},
   },{React,Intl,Date:class extends Date {constructor(...args){super(...(args.length?args:['2026-11-19T14:00:00Z']));}},crypto:{randomUUID:()=>ids.otherPerson},window:{history:{replaceState(){}},scrollTo(){},location:{href:'https://example.test/landing/open-play',search:paymentStatus&&!alreadyPaid?'?payment=returned&reservation=reserved':'',assign:value=>navigations.push(value)}},fetch:async(url,options)=>{requests.push({url,options});if(url.includes('/payment'))return Response.json(options?.method==='POST'?{ok:true,paid:true,url:null}:{ok:true,reservation:{payment_status:paymentStatus}});if(lateReservationRead)return new Promise(resolve=>{releaseReservations=()=>resolve(Response.json(data));});return Response.json(data);}}).default;

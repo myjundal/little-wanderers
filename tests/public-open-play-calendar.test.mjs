@@ -44,7 +44,7 @@ test('calendar keeps a selected time through sign-in without making a reservatio
 
 
 test('public guests see the private closing time and blocked arrival windows without any party identity',async()=>{
- const windows=[{...slot,id:'before',starts_at:'2026-11-16T20:00:00Z',ends_at:'2026-11-16T21:00:00Z'}, {...slot,id:'during',starts_at:'2026-11-16T21:00:00Z',ends_at:'2026-11-16T22:00:00Z'}];
+ const windows=[{...slot,id:'before',starts_at:'2026-11-16T19:00:00Z',ends_at:'2026-11-16T20:00:00Z'}, {...slot,id:'during',starts_at:'2026-11-16T20:00:00Z',ends_at:'2026-11-16T21:00:00Z'}];
  const admin={from(table){const q={select(){return q},eq(){return q},neq(){return q},gte(){return q},lt(){return q},gt(){return q},order(){return q},range(){return Promise.resolve({data:[],error:null})},then(resolve){return resolve({data:table==='open_play_reservation_slots'?windows:[],error:null})}};return q}};
  const privateDays=[privacy.privatePartyWindow('2026-11-16T20:00:00Z')];
  const {loadPublicOpenPlaySlots}=loadModule('src/lib/public-open-play.ts',{'@/lib/open-play-reservations':constants,'@/lib/private-party-open-play':{...privacy,readPrivatePartyDays:async()=>privateDays}});

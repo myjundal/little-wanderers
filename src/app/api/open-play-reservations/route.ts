@@ -2,7 +2,7 @@ import { refreshOpenPlayQuote } from '@/lib/open-play-quote';
 import { waitUntil } from '@vercel/functions';
 import { sendOpenPlayReservationNotification } from '@/lib/admin-notifications';
 import { sendOpenPlayConfirmation } from '@/lib/open-play-confirmation';
-import { readPrivatePartyDays, overlapsPrivateParty } from '@/lib/private-party-open-play';
+import { readPrivatePartyDays, overlapsPrivateParty, privatePartyClosingToConfirm } from '@/lib/private-party-open-play';
 import { getPartyDateKey } from '@/lib/party-config';
 import { logger } from '@/lib/logger';
 import { NextResponse } from 'next/server';
@@ -40,6 +40,7 @@ type ReservationPayload = {
   guardian_last_name?: string;
   children?: SoftOpeningPersonInput[];
   payment_choice?: string;
+  private_closing_confirmed_at?: string;
 };
 
 
@@ -169,7 +170,7 @@ export async function POST(req: Request) {
     if (childCount < 1 || childCount > 5) return NextResponse.json({ok:false,error:"Choose 1–5 participating children."},{status:400});
     if (!["counter","now"].includes(body?.payment_choice ?? "")) return NextResponse.json({ok:false,error:"Choose how to pay."},{status:400});
     const adultCount = sanitizeReservationCount(body?.adult_count, 1, 2);
-    const notes = typeof body?.notes === 'string' && body.notes.trim() ? body.notes.trim().slice(0, 500) : null;
+    let notes = typeof body?.notes === 'string' && body.notes.trim() ? body.notes.trim().slice(0, 500) : null;
 
     const { data: existingActive, error: existingActiveError } = await context.admin
       .from('open_play_reservations')
@@ -215,9 +216,17 @@ export async function POST(req: Request) {
 
     const privatePartyDays = await readPrivatePartyDays(context.admin, [slot]);
     if (overlapsPrivateParty(slot, privatePartyDays)) {
-      return NextResponse.json({ ok: false, error: 'Open Play is unavailable from 4–6 PM for a private party. Please choose another arrival window.', code: 'private_party' }, { status: 409, headers: NO_STORE_HEADERS });
+      return NextResponse.json({ ok: false, error: 'New Open Play arrivals end at 3 PM on private-party dates. Open Play closes at 4 PM. Please choose an earlier arrival window.', code: 'private_party' }, { status: 409, headers: NO_STORE_HEADERS });
     }
     const privateClosing = privatePartyDays.find(day => day.date === getPartyDateKey(slot.starts_at))?.starts_at;
+    const closingToConfirm = privatePartyClosingToConfirm(slot, privatePartyDays);
+    if (closingToConfirm) {
+      const closingLabel = new Date(closingToConfirm).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+      if (typeof body?.private_closing_confirmed_at !== 'string' || Date.parse(body.private_closing_confirmed_at) !== Date.parse(closingToConfirm)) {
+        return NextResponse.json({ ok: false, code: 'private_closing_confirmation', error: `A private party starts at ${closingLabel}, so Open Play ends then. Please confirm this shorter visit works for your family.` }, { status: 409, headers: NO_STORE_HEADERS });
+      }
+      notes = [notes, `Early closing acknowledged: Open Play ends at ${closingLabel} on ${getPartyDateKey(slot.starts_at)} for a private party.`].filter(Boolean).join('\n');
+    }
 
     const occupancy = await getReservationOccupancy(context.admin, slotId);
     const nextChildren = occupancy.children + childCount;

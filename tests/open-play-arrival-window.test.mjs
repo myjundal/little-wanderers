@@ -23,14 +23,15 @@ test('5 PM cutoff is effective November 16 Eastern, inclusive of 4–5 and stabl
 const late = { id: 'late', ...windowFor('2026-11-16T21:00Z', '2026-11-16T22:00Z'), remaining_children: 10, capacity_children: 10, is_closed: false, is_full: false };
 const early = { ...late, id: 'early', ...windowFor('2026-11-16T14:00Z', '2026-11-16T15:00Z') };
 function nodes(tree) { const all=[]; function walk(n) { if (Array.isArray(n)) return n.forEach(walk); if (!React.isValidElement(n)) return; all.push(n); walk(n.props.children); } walk(tree); return all; }
-function reservationHarness() {
+function reservationHarness({ member = false } = {}) {
   const data = { ok: true, slots: [early, late], reservations: [], family: { guardian: null, children: [], memberships: [] } };
   const state = [data, false, '', '', '2026-11-16', 'late', 'Parent', 'Family', [{ id: 'child', name: 'Sam', birthdate: '2023-01-01', selected: true }], '1', 'counter', '', false];
   let index = 0;
   const react = { ...React, useEffect() {}, useCallback: fn => fn, useState(initial) { const i=index++; if (!(i in state)) state[i]=initial; return [state[i], next=>{state[i]=typeof next==='function'?next(state[i]):next;}]; } };
   const Component = loadModule('src/components/soft-opening/SoftOpeningReservation.tsx', {
+    '@/lib/private-party-open-play': loadModule('src/lib/private-party-open-play.ts', { '@/lib/party-config': loadModule('src/lib/party-config.ts') }),
     react, '@/components/waivers/BookingWaiverNextStep': () => null, 'next/link': 'a', 'next/image': 'img', './soft-opening.module.css': {},
-    '@/lib/open-play-reservations': policy, '@/lib/birthdate': loadModule('src/lib/birthdate.ts'), '@/lib/open-play-birthdate': { parseOpenPlayBirthdate: value => loadModule('src/lib/birthdate.ts').parseBirthdate(value ?? '') }, '@/lib/soft-opening-pricing': { softOpeningAmount: () => 1600 },
+    '@/lib/open-play-reservations': policy, '@/lib/birthdate': loadModule('src/lib/birthdate.ts'), '@/lib/open-play-birthdate': { parseOpenPlayBirthdate: value => loadModule('src/lib/birthdate.ts').parseBirthdate(value ?? '') }, '@/lib/soft-opening-pricing': { softOpeningAmount: () => member ? 0 : 1600 },
   }, { React, Intl, Date: class extends Date { constructor(...args) { if (args.length) super(...args); else super('2026-11-16T18:00:00Z'); } } }).default;
   return { state, render() { index=0; return Component({ previewData: data, publicBooking: true }); } };
 }
@@ -75,4 +76,36 @@ test('a preserved 4–5 PM reservation on a private-party date shows change inst
  const html=renderToStaticMarkup(h.render());
  assert.match(html,/Your reserved arrival overlaps this date’s private-party closure/);
  assert.doesNotMatch(html,/Your arrival window is 4–5 PM. We close at 6 PM/);
+});
+
+
+test('private 2–3 PM selection asks about 4 PM closing for guests and members, while 3–4 PM stays disabled', async () => {
+  for (const member of [false, true]) {
+    const h = reservationHarness({member});
+    const final = {...late, id:'final', starts_at:'2026-11-16T19:00Z', ends_at:'2026-11-16T20:00Z'};
+    const blocked = {...late, id:'blocked', starts_at:'2026-11-16T20:00Z', ends_at:'2026-11-16T21:00Z'};
+    h.state[0].slots=[early,final,blocked];
+    h.state[0].private_party_days=[{date:'2026-11-16',starts_at:'2026-11-16T21:00Z',ends_at:'2026-11-16T23:00Z'}];
+    h.state[5]='final';
+    let tree=h.render();
+    const html=renderToStaticMarkup(tree);
+    assert.match(html,/A private party starts at 4:00 PM/);
+    assert.match(html,/Does this shorter visit work for your family/);
+    assert.doesNotMatch(html,/Yes, I understand that we close at 6 PM/);
+    assert.equal(html.includes('How would you like to pay?'),!member);
+    const submit=()=>nodes(tree).find(n=>n.type==='button'&&n.props.type==='submit');
+    assert.equal(submit().props.disabled,true);
+    assert.equal(nodes(tree).find(n=>n.key==='blocked').props.disabled,true);
+    await nodes(tree).find(n=>n.type==='form').props.onSubmit({preventDefault(){}});
+    assert.match(h.state[2],/finishing your visit by 4:00 PM/);
+    nodes(tree).find(n=>n.type==='input'&&n.props.required&&n.props.type==='checkbox').props.onChange({target:{checked:true}});
+    tree=h.render();assert.equal(submit().props.disabled,false);
+    await nodes(tree).find(n=>n.type==='form').props.onSubmit({preventDefault(){}});
+    assert.match(h.state[3],/Preview: your visit is reserved/);
+    nodes(tree).find(n=>n.key==='early').props.onClick();tree=h.render();
+    assert.equal(h.state[12],false);
+    assert.equal(nodes(tree).some(n=>n.type==='input'&&n.props.required&&n.props.type==='checkbox'),false);
+    h.state[0].reservations=[{id:'preserved',status:'reserved',slot:blocked,child_count:1,payment_status:'covered',payment_choice:'membership',amount_cents:0}];
+    assert.match(renderToStaticMarkup(h.render()),/New arrivals end at 3:00 PM; Open Play ends at 4:00 PM/);
+  }
 });

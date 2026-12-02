@@ -21,7 +21,7 @@ async function fixture() {
  return {db,party,slot,reserve};
 }
 
-test('private party checkbox blocks both 4–6pm windows while preserving adjacent arrivals and manual closures', async t => {
+test('database backstop blocks both 4–6pm windows while preserving adjacent arrivals and manual closures', async t => {
  const h=await fixture();t.after(()=>h.db.close());
  const date='2099-11-16',party=await h.party(date);
  const slots=await Promise.all([15,16,17,18].map(hour=>h.slot(date,hour)));
@@ -73,7 +73,11 @@ test('database refuses direct customer private flags and movement of a private b
 test('private windows use Eastern 4–6pm across DST and correctly handle custom overlapping visit windows', () => {
  for(const [date,utcHour] of [['2027-03-13',21],['2027-03-14',20],['2027-11-06',20],['2027-11-07',21]]) {
   const block=availability.privatePartyWindow(iso(date,15));assert.equal(new Date(block.starts_at).getUTCHours(),utcHour);
-  assert.equal(availability.overlapsPrivateParty({starts_at:iso(date,15),ends_at:iso(date,16)},[block]),false);
+  assert.equal(block.arrival_cutoff,iso(date,15));
+  assert.equal(availability.overlapsPrivateParty({starts_at:iso(date,14),ends_at:iso(date,15)},[block]),false);
+  assert.equal(availability.overlapsPrivateParty({starts_at:iso(date,15),ends_at:iso(date,16)},[block]),true);
+  assert.equal(availability.privatePartyClosingToConfirm({starts_at:iso(date,14),ends_at:iso(date,15)},[block]),block.starts_at);
+  assert.equal(availability.privatePartyClosingToConfirm({starts_at:iso(date,13),ends_at:iso(date,14)},[block]),null);
   assert.equal(availability.overlapsPrivateParty({starts_at:iso(date,18),ends_at:iso(date,19)},[block]),false);
   assert.equal(availability.overlapsPrivateParty({starts_at:iso(date,15),ends_at:iso(date,17)},[block]),true);
  }
@@ -91,7 +95,7 @@ test('availability reads only active private dates and fails closed on source fa
 });
 
 test('customer and staff calendars derive a private closure, and customer POST refuses it before saving family data', async () => {
- const slot={id:'10000000-0000-4000-8000-000000000001',starts_at:iso('2099-11-16',16),ends_at:iso('2099-11-16',17),status:'open',capacity_children:10};
+ const slot={id:'10000000-0000-4000-8000-000000000001',starts_at:iso('2099-11-16',15),ends_at:iso('2099-11-16',16),status:'open',capacity_children:10};
  const blocks=[availability.privatePartyWindow(iso('2099-11-16',15))];let writes=0,familySaves=0,failAvailability=false;
  const admin={from(table){const q={select(){return q;},eq(){return q;},in(){return q;},neq(){return q;},gte(){return q;},gt(){return q;},lt(){return q;},order(){return q;},limit(){return q;},range(){return q;},insert(){writes++;return q;},async maybeSingle(){return {data:table==='open_play_reservation_slots'?slot:null,error:null};},then(resolve){resolve({data:table==='open_play_reservation_slots'?[slot]:[],error:null});}};return q;}};
  const mocks={ '@/lib/open-play-quote':{refreshOpenPlayQuote:async(_db,row)=>row},
@@ -124,10 +128,10 @@ test('November 22 owner schedule closes Open Play at 3 PM; other private dates r
  assert.equal(availability.privatePartyWindow(iso('2026-11-29',15)).starts_at,iso('2026-11-29',16));
 });
 
-test('November 22 last 1–2 PM arrival remains bookable while hidden later windows reject direct reservations', async t => {
- const h=await fixture();t.after(()=>h.db.close());await h.party('2026-11-22',true);
- const last=await h.slot('2026-11-22',13);await h.reserve(last);
+test('an early last arrival remains bookable while hidden later windows reject direct reservations', async t => {
+ const h=await fixture();t.after(()=>h.db.close());await h.party('2099-11-22',true);
+ const last=await h.slot('2099-11-22',13);await h.reserve(last);
  for(const hour of [14,15,16,17]){
-  const slot=await h.slot('2026-11-22',hour,'hidden');await assert.rejects(h.reserve(slot),/not open|private party/);
+  const slot=await h.slot('2099-11-22',hour,'hidden');await assert.rejects(h.reserve(slot),/not open|private party/);
  }
 });
