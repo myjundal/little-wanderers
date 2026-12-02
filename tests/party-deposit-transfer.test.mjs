@@ -163,9 +163,9 @@ test('installed PostgreSQL protections allow schedule correction while keeping t
   await pg.exec(`alter table party_bookings add column attendance_finalized_at timestamptz, add column room text,
     add column is_private boolean default false, add column two_week_reminder_sent_at timestamptz, add column final_details_email_sent_at timestamptz;
     create table membership_events(id uuid primary key, household_id uuid, action text, notes text, created_by_user_id uuid, created_by_role text);
-    create table guest_waiver_submissions(id uuid, party_booking_id uuid);
-    create table guest_waiver_sessions(id uuid, party_booking_id uuid);
-    create table party_guest_waivers(id uuid, party_booking_id uuid);`);
+    create table guest_waiver_submissions(token_hash text primary key, party_booking_id uuid);
+    create table guest_waiver_sessions(id uuid primary key, party_booking_id uuid);
+    create table party_guest_waivers(party_booking_id uuid, waiver_id uuid, primary key (party_booking_id, waiver_id));`);
   const admin = localSquareAdmin(pg);
   for (const old of [h.source, h.target]) {
     const row = { ...old, household_id: '20000000-0000-4000-8000-000000000001', updated_at: '2098-11-30T18:00:00Z' };

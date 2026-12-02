@@ -64,7 +64,7 @@ async function initial(db: SupabaseClient, input: Input) {
   ensure(source.status === 'confirmed' && !source.payment_review_required, 'Source must be a confirmed party.');
   emptyTarget(target);
   const dependencies = await Promise.all(['guest_waiver_submissions', 'guest_waiver_sessions', 'party_guest_waivers'].map(table =>
-    read(db.from(table).select('id').in('party_booking_id', [source.id, target.id]).limit(1))));
+    read(db.from(table).select('party_booking_id').in('party_booking_id', [source.id, target.id]).limit(1))));
   ensure(dependencies.every(rows => rows?.length === 0), 'Party guest waivers require reconciliation before combining reservations.');
   const conflicts = await read(db.from('party_bookings').select('id,start_time,end_time').neq('id', source.id).neq('id', target.id)
     .neq('status', 'cancelled').lt('start_time', target.end_time).gte('end_time', target.start_time));
