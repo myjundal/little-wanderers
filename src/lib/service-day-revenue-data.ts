@@ -12,10 +12,11 @@ const fields = {
   visits: ['checkins', 'id,person_id,household_id,checked_in_at,price_cents,payment_status,square_environment,square_order_id'],
   parties: ['party_bookings', 'id,household_id,birthday_child_name,start_time,status,price_quote_cents,square_environment,square_order_id,deposit_paid_cents,balance_paid_cents,payment_review_required,attendance_finalized_at'],
   partyCashPayments: ['membership_events', 'id,household_id,created_by_user_id,created_by_role,notes'],
+  classReceiptLinks: ['membership_events', 'id,household_id,created_by_user_id,created_by_role,notes'],
   partyReceiptLinks: ['membership_events', 'id,household_id,created_by_user_id,created_by_role,notes'],
   series: ['class_series_sales', 'id,class_ids,child_ids,status,environment,amount_cents,square_order_id'],
   classes: ['classes', 'id,title,start_time,status'],
-  registrations: ['class_registrations', 'id,class_id,person_id,status,attendance_status'],
+  registrations: ['class_registrations', 'id,class_id,person_id,household_id,status,attendance_status'],
   classCancellationEvents: ['membership_events', 'id,notes'],
   classCheckouts: ['square_checkout_attempts', 'id,kind,status,environment,order_id,expected_amount_cents,payload'],
   classPrograms: ['class_series_programs', 'id,title,class_ids'],
@@ -39,6 +40,7 @@ export async function loadRevenueSources(admin: SupabaseClient) {
         if (key === 'classCheckouts') query = query.eq('kind', 'class').eq('environment', 'production').in('status', ['completed', 'needs_review']);
         if (key === 'classCancellationEvents') query = query.eq('action', 'class_minimum_cancellation');
         if (key === 'partyCashPayments') query = query.eq('action', 'party_cash_payment');
+        if (key === 'classReceiptLinks') query = query.eq('action', 'class_receipt_link');
         if (key === 'partyReceiptLinks') query = query.eq('action', 'party_receipt_link');
         if (key === 'classMappings') query = query.eq('kind', 'class').eq('environment', 'production');
         if (key === 'admissionCreditJournals') query = query.eq('provider', 'admission_credit:production');
@@ -179,14 +181,14 @@ export async function readDailySquarePayments(date: string) {
 /** Private owner reconciliation evidence. Never guesses a family by price/time,
  * writes a receipt, or creates a provider charge. Contact details and full card
  * data are deliberately omitted. Provider failures fail the whole lookup. */
-export async function readAdmissionReceiptCandidates(date: string, kind: 'admission' | 'party' = 'admission', admin?: SupabaseClient) {
+export async function readAdmissionReceiptCandidates(date: string, kind: 'admission' | 'party' | 'class' = 'admission', admin?: SupabaseClient) {
   const config = squareConfig();
   const payments = (await readDailySquarePayments(date)).filter(payment => payment.order_id);
   let linkedOrderIds: string[] = [];
   if (admin) {
     const { sources, issues } = await loadRevenueSources(admin);
     if (issues.length) throw new Error('Linked service receipt discovery is incomplete.');
-    linkedOrderIds = revenueServices(sources).filter(service => service.date === date && (kind === 'party' ? service.category === 'party' : ['open_play', 'walk_in'].includes(service.category))).flatMap(service => service.charges.map(charge => charge.order_id));
+    linkedOrderIds = revenueServices(sources).filter(service => service.date === date && (kind === 'admission' ? ['open_play', 'walk_in'].includes(service.category) : service.category === kind)).flatMap(service => service.charges.map(charge => charge.order_id));
   }
   // POS receipts known through a booking/check-in must be fetched explicitly:
   // a daily payment listing alone is not a complete service-day receipt audit.
@@ -207,7 +209,7 @@ export async function readAdmissionReceiptCandidates(date: string, kind: 'admiss
     const batch = await Promise.all(orderIds.slice(offset, offset + 6).map(async id => {
       const order = history.get(id) ?? (await squareRequest<{ order: ProviderOrder }>(`/v2/orders/${encodeURIComponent(id)}`)).order;
       if (order.id !== id || order.location_id !== config.locationId) throw new Error('Receipt order reference does not match.');
-      const categories = kind === 'party' ? ['party'] : ['open_play', 'walk_in'];
+      const categories = kind === 'admission' ? ['open_play', 'walk_in'] : [kind];
       if (!order.line_items?.some(item => categories.includes(squareSaleCategory(item.name ?? '', item.item_type)))) return null;
       const settled: ProviderPayment[] = [];
       const evidence = await readRevenueEvidence(id, order, payment => settled.push(payment));

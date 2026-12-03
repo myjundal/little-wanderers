@@ -46,6 +46,7 @@ export const fixtureClass = {
 export const fixtureChild = { id: 'child', first_name: 'Sam', last_name: 'Family', birthdate: '2023-01-01' };
 
 export async function classPageHarness({
+  classItems = [fixtureClass],
   guardian = { first_name: 'Parent', last_name: 'Family' },
   children = [fixtureChild],
   register = async () => Response.json({ ok: true, id: 'registration', status: 'preregistered', email: { ok: true } }),
@@ -105,7 +106,7 @@ export async function classPageHarness({
       if (url === '/api/classes/register') { posted = true; return register(options); }
       if (url === '/api/family/children') return saveChild(options);
       if (posted && failRefresh) throw new Error('Refresh offline');
-      if (url.startsWith('/api/classes?')) return Response.json({ ok: true, items: [fixtureClass] });
+      if (url.startsWith('/api/classes?')) return Response.json({ ok: true, items: classItems });
       if (url.startsWith('/api/classes/my')) return Response.json({ ok: true, items: [] });
       if (url.startsWith('/api/family/profile')) return Response.json({ ok: true, guardian, children });
       throw new Error(`Unexpected request: ${url}`);
@@ -138,6 +139,9 @@ export async function classPageHarness({
   await flush();
   return {
     requests, flush, button,
+    summaries: () => all(node => node.type === 'summary').map(node => node.props.children),
+    clickPayNow: () => { const pay = all(node => node.type === 'button' && node.props.children === 'Pay now to confirm seat')[0]; pay.props.onClick(); render(); },
+    bookingProps: () => all(node => node.type.name === 'DateBooking')[0].props,
     click: () => button().props.onClick(),
     field(id, value) {
       const input = all(node => node.props.id === id)[0];

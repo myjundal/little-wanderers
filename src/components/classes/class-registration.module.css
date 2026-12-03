@@ -71,3 +71,9 @@
   .dateChoice { flex: 1 0 calc(50% - 8px); min-width: 0; box-sizing: border-box; padding: 10px 8px; gap: 6px; align-items: flex-start; }
   .dateChoice input { flex-shrink: 0; }
 }
+
+.registerOptions { margin-top: 16px; }
+.registerOptions > summary { display: inline-block; cursor: pointer; padding: 11px 18px; border-radius: 12px; background: #65449b; color: #fff; font-weight: 700; list-style: none; }
+.registerOptions > summary::-webkit-details-marker { display: none; }
+.registerOptions > p { color: #7a6d89; font-size: 13px; line-height: 1.6; }
+.registerOptions > .payButton { margin-top: 4px; }

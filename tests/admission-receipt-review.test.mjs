@@ -75,3 +75,10 @@ test('receipt review API enforces the existing personal-owner gate, dates and pr
   assert.equal(result.status, 200); assert.equal(reads, 1);
   assert.match(result.headers.get('cache-control'), /private, no-store/); assert.equal(result.headers.get('vary'), 'Cookie');
 });
+
+test('private class receipt lookup verifies the provider payment and customer without including café receipts',async()=>{
+ const art=await provider({order:{line_items:[{name:'Art Class - Morning',total_money:{amount:1600,currency:'USD'}}]}}).read(date,'class');
+ assert.equal(art.length,1);assert.equal(art[0].payments[0].customer_name,'Parent Name');
+ assert.equal((await provider().read(date,'class')).length,0);
+ await assert.rejects(provider({order:{line_items:[{name:'Art Class - Morning',total_money:{amount:1600,currency:'USD'}}]},verifiedPayment:{status:'APPROVED'}}).read(date,'class'));
+});

@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { squareConfig, squareRequest, squareSiteUrl, assertSquarePaymentUrl, assertUsd, type SquareOrder } from '@/lib/square-client';
 import { buildPrePopulatedData } from '@/lib/square';
 import { CLASS_TERM_END_AT, CLASS_HOLIDAY_DATE } from '@/lib/class-config';
+import { classDropInPrice } from '@/lib/class-drop-in-pricing';
 import { readClassDateQuote, type ClassDateQuote } from '@/lib/class-date-pricing';
 
 export type ClassCheckout = {
@@ -50,8 +51,8 @@ export async function quoteClassSelection(db: SupabaseClient, input: { household
   const classes = checked(await db.from('classes').select('id,title,status,start_time,price_cents').in('id', input.request.items.map(item => item.class_id))) ?? [];
   if (classes.length !== input.request.items.length || classes.some(row => row.status !== 'scheduled' || Date.parse(row.start_time) <= Date.now() || Date.parse(row.start_time) >= Date.parse(CLASS_TERM_END_AT)
     || new Date(row.start_time).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) === CLASS_HOLIDAY_DATE)) throw new Error('Choose an available upcoming class date through December 17.');
-  if (classes.some(row => row.title === 'Little Hands, Big Canvases')) throw new Error('Use the separate five-session checkout for Ms. Jamie’s art series.');
-  return { classes, quote: await readClassDateQuote(db, input.householdId, input.request.person_id, classes) };
+  const dropInClasses = classes.map(row => ({ ...row, price_cents: classDropInPrice(row) }));
+  return { classes, quote: await readClassDateQuote(db, input.householdId, input.request.person_id, dropInClasses) };
 }
 
 /** The installed RPC reserves capacity; the server freezes the verified family discount before Square creation. */
@@ -64,25 +65,30 @@ export async function startClassCheckout(db: SupabaseClient, input: { householdI
   })) as ClassCheckout;
   assertEnvironment(attempt);
   if (attempt.payload.class_transfer_event_id || attempt.payload.request.class_transfer_event_id) throw new Error('Your class transfer is being processed. Please use your cancellation email.');
+  const originalSubtotal = classes.reduce((sum, row) => sum + row.price_cents, 0);
   if (attempt.payload.assignments.length !== input.request.items.length || attempt.payload.assignments.some(row => row.person_id !== input.request.person_id)
-    || (attempt.payload.pricing?.subtotal_cents ?? attempt.expected_amount_cents) !== quote.subtotal_cents
+    || (attempt.payload.pricing?.subtotal_cents ?? attempt.expected_amount_cents) !== (attempt.payload.pricing ? quote.subtotal_cents : originalSubtotal)
     || (attempt.payload.pricing && attempt.expected_amount_cents !== attempt.payload.pricing.total_cents)) throw new Error('Class selection or price changed. Close the pending checkout and try again.');
   if (Date.parse(attempt.hold_expires_at) <= Date.now()) {
     await closeClassCheckout(db, attempt);
     throw new Error('Your checkout expired. Please select your dates again.');
   }
-  if (attempt.payment_url) return attempt;
-  if (quote.discount_cents && !attempt.payload.pricing && !attempt.payload.provider_request) {
+  if (attempt.payment_url) {
+    if (attempt.expected_amount_cents !== quote.total_cents) throw new Error('Class selection or price changed. Close the pending checkout and try again.');
+    return attempt;
+  }
+  if ((quote.discount_cents || attempt.expected_amount_cents !== quote.total_cents) && !attempt.payload.pricing && !attempt.payload.provider_request) {
     const payload = { ...attempt.payload, pricing: quote, line_items: input.request.items.map((item, index) => ({
       ...attempt.payload.line_items[index], base_price_money: { amount: quote.lines.find(row => row.class_id === item.class_id)!.amount_cents, currency: 'USD' },
     })) };
     const saved = await db.from('square_checkout_attempts').update({ expected_amount_cents: quote.total_cents, payload })
-      .eq('id', attempt.id).eq('status', 'creating').eq('expected_amount_cents', quote.subtotal_cents).is('payload->provider_request', null).select('*').maybeSingle();
-    if (saved.error) throw new Error('Unable to freeze your sibling discount. Please try again.');
+      .eq('id', attempt.id).eq('status', 'creating').eq('expected_amount_cents', originalSubtotal).is('payload->provider_request', null).select('*').maybeSingle();
+    if (saved.error) throw new Error('Unable to freeze your class price. Please try again.');
     attempt = (saved.data ?? await readClassCheckout(db, input.householdId, attempt.id)) as ClassCheckout;
     if (!attempt) throw new Error('Unable to verify your checkout. Please refresh.');
     if (attempt.payment_url) return attempt;
   }
+  if (attempt.expected_amount_cents !== quote.total_cents) throw new Error('Class selection or price changed. Close the pending checkout and try again.');
   const lines = input.request.items.map((item, index) => {
     const row = classes.find(c => c.id === item.class_id)!;
     return { ...attempt.payload.line_items[index], name: row.title, note: dateLabel(row.start_time)

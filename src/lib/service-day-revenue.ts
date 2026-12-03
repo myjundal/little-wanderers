@@ -18,7 +18,7 @@ export type RevenueSeries = { id: string; class_ids: string[]; child_ids: string
 export type RevenueClass = { id: string; title: string; start_time: string; status: string };
 export type RevenueClassProgram = { id: string; title: string; class_ids: string[] };
 export type RevenueClassMapping = { entity_key: string; variation_id: string; program_key: string | null };
-export type RevenueRegistration = { id: string; class_id: string; person_id: string; status: string; attendance_status: string };
+export type RevenueRegistration = { id: string; class_id: string; person_id: string; household_id?: string; status: string; attendance_status: string };
 export type RevenueClassCheckout = { id: string; kind: string; status: string; environment: string; order_id: string | null; expected_amount_cents: number;
   payload: { request?: { person_id?: string; items?: { class_id: string; quantity?: number }[] }; line_items?: { base_price_money?: { amount?: number; currency?: string }; quantity?: string }[] } };
 export type RevenueSources = {
@@ -27,6 +27,7 @@ export type RevenueSources = {
   classCheckouts?: RevenueClassCheckout[];
   classCancellationEvents?: { id: string; notes: string }[];
   partyCashPayments?: { id: string; household_id: string; created_by_user_id: string; created_by_role: string; notes: string }[];
+  classReceiptLinks?: { id: string; household_id: string; created_by_user_id: string; created_by_role: string; notes: string }[];
   partyReceiptLinks?: { id: string; household_id: string; created_by_user_id: string; created_by_role: string; notes: string }[];
   classPrograms?: RevenueClassProgram[]; classMappings?: RevenueClassMapping[];
   people?: { id: string; role: string | null }[];
@@ -215,6 +216,33 @@ export function revenueServices(data: RevenueSources) {
       if (sale.square_order_id) service.charges.push({ order_id: sale.square_order_id, amount_cents: amounts[index] });
       else if (sale.status === 'paid') service.issues.push('Paid class series has no production order.');
     }
+  }
+  // A manual POS payment is tied to one exact registration by an owner audit.
+  // Live Square evidence below still establishes the actual paid/refunded money.
+  const posRegistrations = new Map<string, string>();
+  const posOrders = new Map<string, string>();
+  for (const event of data.classReceiptLinks ?? []) {
+    if (event.created_by_role !== 'owner' || event.created_by_user_id !== '5054a175-2ba6-4023-a289-a9b0635ccc5f') continue;
+    let link;
+    try { link = JSON.parse(event.notes); } catch { throw new Error('Saved class receipt link is invalid.'); }
+    if (link.version !== 1 || link.environment !== 'production' || link.state !== 'complete') continue;
+    const registration = data.registrations.find(row => row.id === link.registration_id);
+    if (!registration || registration.household_id !== event.household_id || registration.class_id !== link.class_id
+      || registration.person_id !== link.person_id || !['scheduled', 'attended'].includes(registration.status)
+      || typeof link.order_id !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(link.order_id)
+      || !Number.isSafeInteger(link.amount_cents) || link.amount_cents <= 0) throw new Error('Saved class receipt registration or amount does not match.');
+    const previous = posRegistrations.get(registration.id);
+    const signature = `${link.order_id}:${link.amount_cents}`;
+    if (previous === signature) continue;
+    if (previous || posOrders.has(link.order_id) || linkedRegistrations.has(registration.id)
+      || services.some(service => service.charges.some(charge => charge.order_id === link.order_id))) throw new Error('Class receipt overlaps an existing payment allocation.');
+    const session = classMap.get(registration.class_id);
+    if (!session) throw new Error('Saved class receipt session is unavailable.');
+    posRegistrations.set(registration.id, signature); posOrders.set(link.order_id, registration.id);
+    linkedRegistrations.add(registration.id);
+    newService({ id: `registration:${registration.id}`, date: day(session.start_time), category: 'class', label: `${session.title} · ${registration.id.slice(0, 8)}`,
+      expected_cents: link.amount_cents, attendance: registration.attendance_status === 'attended' ? 'visited' : 'reserved',
+      recognition: 'class_service', cancelled: session.status === 'cancelled', charges: [{ order_id: link.order_id, amount_cents: link.amount_cents }], issues: [] });
   }
   // Interest-only registrations do not represent sales or guaranteed seats.
   for (const row of data.registrations.filter(row => !linkedRegistrations.has(row.id) && ['scheduled', 'attended'].includes(row.status))) {

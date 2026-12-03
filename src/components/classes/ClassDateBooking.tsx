@@ -13,7 +13,8 @@ const STORAGE_KEY = 'lw-class-date-selection-v1';
 const money = (amount: number) => `$${(amount / 100).toFixed(2)}`;
 const day = (iso: string) => new Date(iso).toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric' });
 const time = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
-export default function ClassDateBooking({ classes, registrations, selectedChildId, authenticated, resolveChild, onPaid, onRestoreChild }: {
+export default function ClassDateBooking({ classes, registrations, selectedChildId, authenticated, resolveChild, onPaid, onRestoreChild, registrationRequest }: {
+  registrationRequest?: { classId: string; requestId: number } | null;
   classes: Session[]; registrations: Registration[]; selectedChildId: string; authenticated: boolean;
   resolveChild: () => Promise<{ id: string; guardian_first_name: string; guardian_last_name: string }>;
   onPaid: () => void; onRestoreChild: (id: string) => void;
@@ -27,9 +28,10 @@ export default function ClassDateBooking({ classes, registrations, selectedChild
   const [quote, setQuote] = useState<{ key: string; value: ClassDateQuote } | null>(null);
   const mounted = useRef(false);
   const confirmed = useRef('');
+  const handledRegistrationRequest = useRef<number | null>(null);
   const callbacks = useRef({ onPaid, onRestoreChild });
   callbacks.current = { onPaid, onRestoreChild };
-  const sessions = useMemo(() => classes.filter(row => row.title !== 'Little Hands, Big Canvases' && row.price_cents > 0
+  const sessions = useMemo(() => classes.filter(row => row.price_cents > 0
     && Date.parse(row.start_time) < Date.parse(CLASS_TERM_END_AT)
     && new Date(row.start_time).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) !== CLASS_HOLIDAY_DATE), [classes]);
   const groups = useMemo(() => {
@@ -58,6 +60,19 @@ export default function ClassDateBooking({ classes, registrations, selectedChild
     if (checkout?.status === 'completed') setCheckout(null);
     try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next)); } catch {}
   };
+  useEffect(() => {
+    if (!registrationRequest || handledRegistrationRequest.current === registrationRequest.requestId) return;
+    handledRegistrationRequest.current = registrationRequest.requestId;
+    if (!locked && sessions.some(row => row.id === registrationRequest.classId)) {
+      setSelected(current => ({ personId: selectedChildId, ids: [...new Set([...(current.personId === selectedChildId ? current.ids : []), registrationRequest.classId])] }));
+      setError('');
+      setNotice('Review your selected date below, then choose Pay now to confirm seat or Pay at counter.');
+      if (checkout?.status === 'completed') setCheckout(null);
+    } else if (locked) {
+      setNotice('Complete or close your pending checkout before selecting another date.');
+    }
+    document.getElementById('class-date-booking')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [registrationRequest, locked, sessions, selectedChildId, checkout?.status]);
   const applyCheckout = useCallback((current: Checkout | null) => {
     setCheckout(current);
     if (!current) return;
@@ -144,7 +159,7 @@ export default function ClassDateBooking({ classes, registrations, selectedChild
   };
   if (!sessions.length) return null;
   return <section id="class-date-booking" className={styles.booking} aria-label="Choose class dates and pay">
-    <header><p className={styles.eyebrow}>November 16 – December 17</p><h2>Choose your dates & pay</h2><p>Open to all families. Pick any combination of classes and dates for the child selected above, then pay once.</p><p>No classes on Thanksgiving, November 26. Ms. Jamie’s art series has its own registration below.</p><p>Regular drop-in classes need at least 2 confirmed children. We check at 7:00 AM Eastern on class day. If the minimum is not met, we’ll email options to move to the following week or receive a refund.</p></header>
+    <header><p className={styles.eyebrow}>November 16 – December 17</p><h2>Choose your dates & pay</h2><p>Open to all families. Pick any combination of classes and dates for the child selected above, then pay once.</p><p>No classes on Thanksgiving, November 26. Ms. Jamie’s art class is also available one session at a time.</p><p>Regular drop-in classes (excluding Ms. Jamie’s art class) need at least 2 confirmed children. We check at 7:00 AM Eastern on class day. If the minimum is not met, we’ll email options to move to the following week or receive a refund.</p></header>
     <div className={styles.dateGroups}>{groups.map(group => <fieldset key={group.title} disabled={locked || busy || restoring} className={styles.dateGroup}>
       <legend>{group.title} <span>{money(group.dates[0].price_cents)} / class</span></legend>
       <p>{time(group.dates[0].start_time)}–{time(group.dates[0].end_time)} · Eastern{group.dates[0].age_range ? ` · Ages ${group.dates[0].age_range}` : ''}{group.dates[0].instructor_name ? ` · ${group.dates[0].instructor_name}` : ''}</p>

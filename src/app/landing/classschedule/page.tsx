@@ -9,7 +9,6 @@ import Link from 'next/link';
 import { createBrowserSupabaseClient } from '@/lib/supabase/browser';
 import ActionToast from '@/components/ui/ActionToast';
 import ClassDateBooking from '@/components/classes/ClassDateBooking';
-import ClassSeriesPaymentChoice from '@/components/classes/ClassSeriesPaymentChoice';
 import PreRegistrationNotice from '@/components/classes/PreRegistrationNotice';
 import ClassDescription from '@/components/classes/ClassDescription';
 import { compareWeeklyClasses } from '@/lib/public-classes';
@@ -243,6 +242,7 @@ export default function ClassSchedulePage() {
   const [message, setMessage] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; tone?: 'success' | 'warning' | 'error' } | null>(null);
   const [registeringClassId, setRegisteringClassId] = useState<string | null>(null);
+  const [paymentRequest, setPaymentRequest] = useState<{ classId: string; requestId: number } | null>(null);
   const registrationInFlightRef = useRef(false);
   const [registrationFeedback, setRegistrationFeedback] = useState<{
     classId: string;
@@ -367,7 +367,7 @@ export default function ClassSchedulePage() {
           json.error === 'waitlist offer not found' ||
           json.error === 'waitlist offer is no longer available';
         if (!quietAlreadyHandled) {
-          setMessage('Could not update your pre-registration. Please try again.');
+          setMessage('Could not update your registration. Please try again.');
         }
         setClaimingWaitlist(false);
         return;
@@ -375,7 +375,7 @@ export default function ClassSchedulePage() {
 
       const childName = typeof json.person_name === 'string' && json.person_name.trim() ? json.person_name.trim() : 'Your child';
       setMessage(null);
-      setToast({ message: `${childName} is pre-registered.`, tone: 'success' });
+      setToast({ message: `${childName} has a payment-pending registration.`, tone: 'success' });
       setClaimingWaitlist(false);
       await load(false);
     };
@@ -702,7 +702,7 @@ export default function ClassSchedulePage() {
 
       <p style={{ color: '#6f628d' }}>{CLASS_START_NOTE}</p>
       {message && <p style={{ marginTop: 12, color: '#5a4a8f' }}>{message}</p>}
-      {claimingWaitlist && <p style={{ marginTop: 12, color: '#5a4a8f' }}>Updating your pre-registration...</p>}
+      {claimingWaitlist && <p style={{ marginTop: 12, color: '#5a4a8f' }}>Updating your registration...</p>}
 
       <section className="weeklySchedule" aria-label="Weekly class schedule">
         <div className="weeklyScheduleHeader">
@@ -903,7 +903,7 @@ export default function ClassSchedulePage() {
       </section>
 
       {!loading && <ClassDateBooking classes={classes} registrations={myItems} selectedChildId={selectedPersonId}
-        authenticated={isAuthenticated} onRestoreChild={setSelectedPersonId} onPaid={() => void load(false)}
+        registrationRequest={paymentRequest} authenticated={isAuthenticated} onRestoreChild={setSelectedPersonId} onPaid={() => void load(false)}
         resolveChild={async () => { const guardian = guardianPayload(); const child = await ensureSelectedChild(); return { id: child.id, ...guardian }; }} />}
 
       <section style={{ marginTop: 18 }}>
@@ -921,9 +921,7 @@ export default function ClassSchedulePage() {
               const target = selectedOccurrence ?? series.occurrences[0] ?? series;
               const isActiveSeries = Boolean(selectedOccurrence);
               const existingStatus = selectedPersonId
-                ? series.occurrences
-                    .map((occurrence) => registrationStatusByClassAndPerson.get(`${occurrence.id}:${selectedPersonId}`))
-                    .find(Boolean)
+                ? registrationStatusByClassAndPerson.get(`${target.id}:${selectedPersonId}`)
                 : undefined;
               const alreadyBooked = Boolean(existingStatus);
               return (
@@ -935,23 +933,27 @@ export default function ClassSchedulePage() {
                   {isActiveSeries && <p className={registrationStyles.selected}>Selected from schedule · {weekdayTimeLabel(target)}</p>}
                   <header className={registrationStyles.header}>
                     <div><p className={registrationStyles.eyebrow}>{series.category} · {series.instructor_name}</p><h3>{series.title}</h3></div>
-                    <div className={registrationStyles.price}><strong>${(series.price_cents / 100).toFixed(2)}</strong><span>{series.title === 'Little Hands, Big Canvases' ? '5-session series / child' : 'per class / child'}</span></div>
+                    <div className={registrationStyles.price}><strong>${(series.price_cents / 100).toFixed(2)}</strong><span>per class / child</span></div>
                   </header>
                   <p className={registrationStyles.schedule}>{series.schedule_label ?? classDateLabel(series)}</p>
                   {series.schedule_note && <p className={registrationStyles.start}>{series.schedule_note}</p>}
                   <div className={registrationStyles.facts}><span>Ages {series.age_range ?? 'TBA'}</span><span>{compactCaregiverLabel(series.caregiver_participation)}</span><span>{series.duration_minutes ?? Math.round((new Date(series.end_time).getTime() - new Date(series.start_time).getTime()) / 60000)} minutes</span><span>{classSizeLabel(target.capacity)}</span></div>
                   <ClassDescription title={series.title} description={series.description} />
-                  <div className={registrationStyles.interest}>
-                    <div><strong>Pay at counter</strong><p>Pay before class, subject to availability. Your seat is confirmed after payment.</p></div>
-                    <button onClick={() => preRegisterClass(target.id)} disabled={registeringClassId !== null || creatingChild || alreadyBooked} aria-busy={registeringClassId === target.id}>
-                      {registeringClassId === target.id || creatingChild ? 'Saving...' : alreadyBooked ? (existingStatus === 'preregistered' ? 'Pay at counter selected' : 'Seat confirmed') : 'Pay at counter'}
+                  <details className={registrationStyles.registerOptions}>
+                    <summary>Register</summary>
+                    <p>Choose how to pay for {classDateLabel(target)}. Your seat is confirmed after payment.</p>
+                    <button type="button" className={registrationStyles.payButton}
+                      onClick={() => setPaymentRequest({ classId: target.id, requestId: Date.now() })}
+                      disabled={registeringClassId !== null || creatingChild || existingStatus === 'scheduled' || existingStatus === 'attended'}>
+                      Pay now to confirm seat
                     </button>
-                  </div>
-                  {series.title === 'Little Hands, Big Canvases' && <ClassSeriesPaymentChoice
-                    familyChildren={people} selectedChildId={selectedPersonId} authenticated={isAuthenticated}
-                    confirmed={existingStatus === 'scheduled' || existingStatus === 'attended'}
-                    resolveChild={async () => { const guardian = guardianPayload(); const child = await ensureSelectedChild(); return { id: child.id, ...guardian }; }}
-                  />}
+                    <div className={registrationStyles.interest}>
+                      <div><strong>Pay at counter</strong><p>Pay before class, subject to availability. Selecting this option does not reserve a seat.</p></div>
+                      <button onClick={() => preRegisterClass(target.id)} disabled={registeringClassId !== null || creatingChild || alreadyBooked} aria-busy={registeringClassId === target.id}>
+                        {registeringClassId === target.id || creatingChild ? 'Saving...' : alreadyBooked ? (existingStatus === 'preregistered' ? 'Pay at counter selected' : 'Seat confirmed') : 'Pay at counter'}
+                      </button>
+                    </div>
+                  </details>
                   {registrationFeedback?.classId === target.id && (
                     <p role={registrationFeedback.tone === 'error' ? 'alert' : 'status'} style={{ margin: '12px 0 0', padding: 12, borderRadius: 10, background: registrationFeedback.tone === 'error' ? '#fff5f8' : '#f3ebff', color: registrationFeedback.tone === 'error' ? '#8a3f6b' : '#4f3f82', lineHeight: 1.6 }}>
                       {registrationFeedback.message}
@@ -992,7 +994,7 @@ export default function ClassSchedulePage() {
           <p>Loading…</p>
         ) : historyTab === 'upcoming' && visibleHistoryItems.length === 0 ? (
           <div style={{ border: '1px dashed #ccc', borderRadius: 12, padding: 16 }}>
-            <p>You do not have any class pre-registrations yet.</p>
+            <p>You do not have any class registrations yet.</p>
           </div>
         ) : historyTab === 'cancelled' && visibleHistoryItems.length === 0 ? (
           <div style={{ border: '1px dashed #d8b1d0', borderRadius: 12, padding: 16, background: '#fff7fc' }}>
@@ -1062,7 +1064,7 @@ export default function ClassSchedulePage() {
                 )}
                 {item.status !== 'cancelled' && item.class?.status !== 'cancelled' && (
                   <button onClick={() => cancelRegistration(item.id)} disabled={cancellingId === item.id}>
-                    {cancellingId === item.id ? 'Cancelling...' : 'Cancel pre-registration'}
+                    {cancellingId === item.id ? 'Cancelling...' : 'Cancel registration'}
                   </button>
                 )}
               </div>

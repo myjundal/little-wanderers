@@ -73,3 +73,20 @@ test('later class report discovers earlier POS receipts even when there are no p
  }}).load('src/lib/service-day-revenue-data.ts');
  const r=await loader.getServiceDayRevenue(admin,'2026-11-19');assert.equal(r.class_gross_cents,3000);assert.equal(r.class_cents,900);assert.equal(r.net_cents,900);assert.equal(r.rows[0].gross_prepaid_cents,3000);assert.equal(r.complete,true);assert(!calls.some(([path])=>path==='/v2/orders/pos-order'));
 });
+
+test('owner links a counter payment to one attended registration and its actual class day',()=>{
+ const {revenueServices}=modules.load('src/lib/service-day-revenue.ts');
+ const data=sources();data.classMappings=[];
+ data.registrations=[{id:'r',class_id:'class-2',person_id:'child',household_id:'family',status:'scheduled',attendance_status:'attended'}];
+ const link={version:1,state:'complete',environment:'production',registration_id:'r',class_id:'class-2',person_id:'child',order_id:'counter-order',amount_cents:2500};
+ data.classReceiptLinks=[{id:'audit',household_id:'family',created_by_user_id:'5054a175-2ba6-4023-a289-a9b0635ccc5f',created_by_role:'owner',notes:JSON.stringify(link)}];
+ const payment=receipt({order_id:'counter-order',service_total_cents:2500,items:[{label:'Morning Art Class',category:'class',amount_cents:2500}],payments:[{id:'p',amount_cents:2500,refunded_cents:0,paid_at:'2026-12-03T15:15:00Z'}]});
+ const evidence=new Map([[payment.order_id,payment]]);
+ const r=calculateRevenue(supplementSquareRevenue(revenueServices(data),evidence,'2026-12-03'),evidence,'2026-12-03');
+ assert.equal(r.rows.length,1);assert.equal(r.class_gross_cents,2500);assert.equal(r.class_cents,750);assert.equal(r.rows[0].attendance,'visited');assert.equal(r.rows[0].due_cents,0);
+ data.classReceiptLinks.push({...data.classReceiptLinks[0],id:'duplicate'});assert.equal(revenueServices(data).length,1);
+ data.classReceiptLinks[1].notes=JSON.stringify({...link,order_id:'another'});assert.throws(()=>revenueServices(data),/overlaps/);
+ data.classReceiptLinks=[{...data.classReceiptLinks[0],household_id:'wrong-family'}];assert.throws(()=>revenueServices(data),/does not match/);
+ data.classReceiptLinks=[{...data.classReceiptLinks[0],created_by_role:'staff'}];assert.equal(revenueServices(data)[0].charges.length,0);
+ data.classReceiptLinks=[{...data.classReceiptLinks[0],notes:JSON.stringify({...link,state:'pending'})}];assert.equal(revenueServices(data)[0].charges.length,0);
+});
