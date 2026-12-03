@@ -534,6 +534,7 @@ export default function PartyPage() {
         <div>
           <AvailabilityCalendar
             title="Party booking calendar"
+            showMonthPicker
             subtitle="Choose an available Friday afternoon, Saturday, or Sunday to start planning your party."
             slots={slots}
             onSlotSelect={selectSlot}
@@ -802,10 +803,12 @@ export default function PartyPage() {
   .partyRenderingCard { display:grid; grid-template-columns:minmax(0, 1fr) minmax(240px, 380px); gap:16px; align-items:center; margin-top:16px; padding:16px; overflow:hidden; border:1px solid #dfccfb; border-radius:18px; background:#fff; box-shadow:0 12px 26px rgba(120,87,177,0.1); }
   .partyRenderingImage { overflow:hidden; height:240px; border:1px solid #eadfff; border-radius:14px; background:#faf5ff; }
   .partyIntroGrid { display:grid; grid-template-columns:minmax(280px, 0.82fr) minmax(420px, 1.18fr); gap:16px; align-items:start; margin-top:16px; }
+  .partyIntroGrid > * { min-width:0; }
+  .partyIntroGrid a { overflow-wrap:anywhere; }
   @media (max-width: 900px) {
     .partyRenderingCard { grid-template-columns:1fr; }
     .partyRenderingImage { height:220px; }
-    .partyIntroGrid { grid-template-columns:1fr; }
+    .partyIntroGrid { grid-template-columns:minmax(0, 1fr); }
   }
 `}</style>
     </main>

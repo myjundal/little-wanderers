@@ -18,6 +18,7 @@ type Props = {
   onSlotSelect?: (slot: CalendarSlot) => void;
   visibleWeekdays?: number[];
   initialMonth?: string;
+  showMonthPicker?: boolean;
   maxVisibleSlotsPerDay?: number;
   formatSlotPillLabel?: (slot: CalendarSlot) => string;
   selectableStatuses?: CalendarSlot['status'][];
@@ -91,6 +92,7 @@ export default function AvailabilityCalendar({
   onSlotSelect,
   visibleWeekdays,
   initialMonth,
+  showMonthPicker = false,
   maxVisibleSlotsPerDay = 2,
   formatSlotPillLabel,
   selectableStatuses = ['available'],
@@ -107,6 +109,20 @@ export default function AvailabilityCalendar({
     const [year, month] = ymd(new Date(), timeZone).split('-').map(Number);
     return new Date(year, month - 1, 1);
   });
+  const monthValue = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}`;
+  // Cursor is a calendar month, not an instant. Format its date parts without
+  // converting local midnight into the previous UTC month in eastern time zones.
+  const monthLabel = (year: number, month: number, short = false) => new Intl.DateTimeFormat('en-US', {
+    month: short ? 'short' : 'long', year: 'numeric', timeZone: 'UTC',
+  }).format(new Date(Date.UTC(year, month, 1)));
+  const monthOptions = useMemo(() => {
+    const [year, month] = ymd(new Date(), timeZone).split('-').map(Number);
+    const months = Array.from({ length: 13 }, (_, offset) => {
+      const date = new Date(Date.UTC(year, month - 1 + offset, 1));
+      return date.toISOString().slice(0, 7);
+    });
+    return [...new Set([...months, monthValue])].sort();
+  }, [monthValue, timeZone]);
   const compact = reservationDays !== undefined;
   const [expandedDayKey, setExpandedDayKey] = useState<string | null>(null);
   const upcoming = useMemo(
@@ -183,20 +199,23 @@ export default function AvailabilityCalendar({
         boxShadow: '0 16px 30px rgba(125, 93, 183, 0.14)',
       }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-        <div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+        <div style={{ flex: '1 1 220px', minWidth: 0 }}>
           <h3 style={{ margin: 0, color: '#4f3f82', fontSize: 22 }}>🪐 {title}</h3>
           {subtitle && <p style={{ margin: '4px 0 0', color: '#6f628d', fontSize: 13 }}>{subtitle}</p>}
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', flex: '1 1 260px', minWidth: 0, justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
           <button
+            type="button"
             aria-label="Previous month"
             style={{
               borderRadius: 999,
               border: '1px solid #d4b9fb',
               background: '#fff',
-              width: 36,
-              height: 36,
+              width: 44,
+              height: 44,
+              flexShrink: 0,
+              touchAction: 'manipulation',
               color: '#5f4698',
               fontWeight: 900,
               fontSize: 18,
@@ -206,15 +225,31 @@ export default function AvailabilityCalendar({
           >
             ‹
           </button>
-          <b style={{ color: '#4f3f82' }}>{new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(cursor)}</b>
+          {showMonthPicker ? <select
+            aria-label="Choose calendar month"
+            value={monthValue}
+            onChange={event => {
+              const [year, month] = event.target.value.split('-').map(Number);
+              setCursor(new Date(year, month - 1, 1));
+            }}
+            style={{ flex: 1, minWidth: 0, minHeight: 44, padding: '8px 10px', border: '1px solid #d4b9fb', borderRadius: 12, background: '#fff', color: '#4f3f82', font: 'inherit', fontSize: 14, fontWeight: 700 }}
+          >
+            {monthOptions.map(value => {
+              const [year, month] = value.split('-').map(Number);
+              return <option key={value} value={value}>{monthLabel(year, month - 1, true)}</option>;
+            })}
+          </select> : <b style={{ color: '#4f3f82' }}>{monthLabel(cursor.getFullYear(), cursor.getMonth())}</b>}
           <button
+            type="button"
             aria-label="Next month"
             style={{
               borderRadius: 999,
               border: '1px solid #d4b9fb',
               background: '#fff',
-              width: 36,
-              height: 36,
+              width: 44,
+              height: 44,
+              flexShrink: 0,
+              touchAction: 'manipulation',
               color: '#5f4698',
               fontWeight: 900,
               fontSize: 18,
