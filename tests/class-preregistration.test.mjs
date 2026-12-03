@@ -238,3 +238,13 @@ test('background email delivery failure is logged without losing the saved pre-r
   assert.equal(api.warnings[0].action, 'class.registration_email_not_sent');
   assert.equal(api.inserts.length, 1);
 });
+
+
+test('Register offers explicit payment choices and sends the chosen class to checkout without saving counter interest', async () => {
+  const page = await classPageHarness({ classItems: [{ ...fixtureClass, title: 'Little Artists - Art & Craft' }] });
+  assert.ok(page.summaries().includes('Register'));
+  assert.equal(page.bookingProps().registrationRequest, null);
+  page.clickPayNow();
+  assert.equal(page.bookingProps().registrationRequest.classId, fixtureClass.id);
+  assert.equal(page.requests.filter(request => request.url === '/api/classes/register').length, 0);
+});

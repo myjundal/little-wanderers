@@ -35,10 +35,12 @@ test('public class metadata is cached for five minutes and never reads registrat
   } };
   const api = loadModule('src/lib/public-class-data.ts', {
     'server-only': {}, 'next/cache': cache, '@/lib/class-config': classConfig,
+    '@/lib/class-drop-in-pricing': loadModule('src/lib/class-drop-in-pricing.ts'),
     '@/lib/supabase/admin': { createAdminSupabaseClient: () => admin },
   }, { process: { env: { NEXT_PUBLIC_SUPABASE_URL: 'test', SUPABASE_SERVICE_ROLE_KEY: 'test' } }, AbortSignal });
   const first = await api.getPublicClasses(60);
   assert.equal(first[0].duration_minutes, 45);
+  assert.equal(first[0].price_cents, 3000);
   assert.equal('booked_count' in first[0], false);
   await api.getPublicClasses(80);
   assert.equal(tables.length, 1);
@@ -56,8 +58,8 @@ test('class cards are included in server HTML without a follow-up API request', 
   }, { React });
   const markup = renderToStaticMarkup(React.createElement(Classes, { classes: [fixtureClass] }));
   assert.match(markup, /Little Hands, Big Canvases/);
-  assert.match(markup, /Choose dates &amp; pay/);
-  assert.match(markup, /href="\/landing\/classschedule"/);
+  assert.match(markup, />Register<\/a>/);
+  assert.match(markup, /href="\/landing\/classschedule\?class=painting"/);
   assert.match(markup, /Class size: 7 kids/);
   assert.doesNotMatch(markup, /Waitlist|seats left/);
 });

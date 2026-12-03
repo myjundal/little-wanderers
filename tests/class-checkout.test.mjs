@@ -31,7 +31,7 @@ async function fixture(t, overrides={}) {
   }
   throw Error('Unexpected provider request '+path);
  };
- const runtime=loadSquareModules({fetch:provider});
+ const runtime=loadSquareModules({fetch:provider, now:'2026-11-16T12:00:00Z'});
  const flow=runtime.load('src/lib/class-checkout.ts');
  const request=flow.classCheckoutRequest({person_id:child,items:sessions.map(class_id=>({class_id}))});
  const start=()=>flow.startClassCheckout(admin,{householdId:family,userId:user,email:'fictional@example.invalid',request});
@@ -79,7 +79,7 @@ test('unpaid sibling interest does not qualify for a ballet discount', async t =
 
 test('pay-on-arrival records interest only, is idempotent and preserves paid registrations', async t => {
  const h=await fixture(t);
- const {saveClassArrivalPayment}=loadSquareModules().load('src/lib/class-arrival-payment.ts');
+ const {saveClassArrivalPayment}=loadSquareModules({now:'2026-11-16T12:00:00Z'}).load('src/lib/class-arrival-payment.ts');
  const first=await saveClassArrivalPayment(h.admin,{householdId:h.family,userId:h.user,request:h.request});
  assert.equal(first.seat_confirmed,false); assert.equal(first.registration_ids.length,2);
  const rows=(await h.db.query('select * from class_registrations')).rows;
@@ -139,8 +139,8 @@ test('a selected child already confirmed cannot be silently replaced by a siblin
  assert.equal((await h.db.query('select count(*)::int n from square_checkout_attempts')).rows[0].n,0);
 });
 
-test('closed, Thanksgiving, post-term dates and Jamie single sessions cannot enter general checkout',async t=>{
- for(const patch of ["status='cancelled'","start_time='2026-11-26T15:00:00Z'","start_time='2026-12-21T15:00:00Z'","title='Little Hands, Big Canvases'"]){
+test('closed, Thanksgiving and post-term dates cannot enter general checkout',async t=>{
+ for(const patch of ["status='cancelled'","start_time='2026-11-26T15:00:00Z'","start_time='2026-12-21T15:00:00Z'"]){
   const h=await fixture(t);await h.db.query('update classes set '+patch+' where id=$1',[h.sessions[0]]);
   await assert.rejects(h.start(),/Choose an available|separate five-session/);
   assert.equal(h.requests.length,0);
@@ -203,4 +203,20 @@ test('signed class payment webhook routes to persisted checkout and retries veri
  fail=true;assert.equal((await route.POST(req())).status,503);
  fail=false;assert.equal((await route.POST(req())).status,200);assert.equal(called,2);
  assert.equal((await h.flow.readClassCheckout(h.admin,h.family,a.id)).status,'completed');
+});
+
+
+test('Jamie drop-in charges one $30 date and preserves the $150 full-series class price and other dates',async t=>{
+ const h=await fixture(t);
+ await h.db.query("update classes set title='Little Hands, Big Canvases',price_cents=15000 where id=$1",[h.sessions[0]]);
+ h.request.items=[h.request.items.find(item=>item.class_id===h.sessions[0])];
+ const a=await h.start();
+ assert.equal(a.expected_amount_cents,3000);assert.equal(a.payload.assignments.length,1);
+ assert.equal(a.payload.line_items[0].base_price_money.amount,3000);
+ assert.equal((await h.db.query('select price_cents from classes where id=$1',[h.sessions[0]])).rows[0].price_cents,15000);
+ assert.equal((await h.start()).id,a.id);
+ h.pay(a);const paid=await h.flow.reconcileClassCheckout(h.admin,a);
+ assert.equal(paid.status,'completed');
+ const rows=(await h.db.query('select * from class_registrations')).rows;
+ assert.equal(rows.length,1);assert.equal(rows[0].class_id,h.sessions[0]);assert.equal(rows[0].status,'scheduled');
 });

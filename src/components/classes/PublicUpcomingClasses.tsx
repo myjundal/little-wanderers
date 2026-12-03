@@ -298,7 +298,7 @@ export default function PublicUpcomingClasses({ classes }: { classes: PublicClas
               <strong style={{ color: '#7b6aa8' }}>{formatPrice(item.price_cents)}</strong>
             </div>
             <Link
-              href="/landing/classschedule"
+              href={`/landing/classschedule?class=${encodeURIComponent(item.id)}`}
               style={{
                 display: 'inline-flex',
                 justifyContent: 'center',
@@ -313,7 +313,7 @@ export default function PublicUpcomingClasses({ classes }: { classes: PublicClas
                 textDecoration: 'none',
               }}
             >
-              Choose dates & pay
+              Register
             </Link>
           </article>
           );

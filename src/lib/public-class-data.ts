@@ -2,6 +2,7 @@ import 'server-only';
 import { unstable_cache } from 'next/cache';
 import { earliestClassTime, CLASS_TERM_END_AT } from '@/lib/class-config';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
+import { classDropInPrice } from '@/lib/class-drop-in-pricing';
 import type { PublicClassItem } from '@/lib/public-classes';
 
 const CLASS_SELECT = 'id,title,category,start_time,end_time,duration_minutes,instructor_name,description,age_range,caregiver_participation,schedule_note,schedule_label,capacity,price_cents,status';
@@ -46,6 +47,7 @@ const readPublicClasses = unstable_cache(async (): Promise<PublicClassItem[]> =>
   const classes = await selectClasses(200);
   return classes.map((item) => ({
     ...item,
+    price_cents: classDropInPrice(item),
     duration_minutes: item.duration_minutes ?? Math.max(Math.round((new Date(item.end_time).getTime() - new Date(item.start_time).getTime()) / 60_000), 1),
     instructor_name: item.instructor_name ?? null,
     description: item.description ?? null,
@@ -54,7 +56,7 @@ const readPublicClasses = unstable_cache(async (): Promise<PublicClassItem[]> =>
     schedule_note: item.schedule_note ?? null,
     schedule_label: item.schedule_label ?? null,
   }));
-}, ['public-class-catalog-v3'], { revalidate: 300, tags: ['public-class-catalog'] });
+}, ['public-class-catalog-v4'], { revalidate: 300, tags: ['public-class-catalog'] });
 
 // Share metadata only. Seat counts stay live, and API failures must propagate.
 export async function getPublicClassCatalog(limit = 200): Promise<PublicClassItem[]> {

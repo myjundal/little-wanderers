@@ -260,7 +260,7 @@ export default function StaffFamilyDetailPage() {
       return;
     }
     setSelectedClassId(classId);
-    setMessage('Class pre-registration saved.');
+    setMessage('Registration saved — payment pending. Collect payment in Square before confirming attendance.');
     await load();
   };
 
@@ -411,7 +411,7 @@ export default function StaffFamilyDetailPage() {
       <section style={{ marginTop: 16, border: '1px solid #eadfff', borderRadius: 16, padding: 14, background: '#fff' }}>
         <h3 style={{ marginTop: 0 }}>Registration</h3>
         <div style={{ marginTop: 12 }}>
-          <h4 style={{ marginBottom: 8 }}>Manual class pre-registration</h4>
+          <h4 style={{ marginBottom: 8 }}>Class registration</h4>
           {classes.length === 0 ? (
             <p style={{ margin: 0, color: '#6d6480' }}>No upcoming scheduled classes.</p>
           ) : selectedClassGroup && selectedClass ? (
@@ -435,9 +435,12 @@ export default function StaffFamilyDetailPage() {
               </label>
               <div style={{ border: '1px solid #eadfff', borderRadius: 12, background: '#fbf8ff', padding: 10, color: '#4f3f82', lineHeight: 1.35, overflowWrap: 'anywhere' }}>
                 <p style={{ margin: '0 0 4px', fontWeight: 800 }}>{compactClassGroupLabel(selectedClass)}</p>
-                <p style={{ margin: 0, color: '#6f628d', fontSize: 13 }}>General class pre-registration</p>
+                <p style={{ margin: 0, color: '#6f628d', fontSize: 13 }}>Pay at counter — seat confirmed after payment.</p>
                 <p style={{ margin: '4px 0 0', color: '#7b4d1f', fontSize: 13, fontWeight: 800 }}>{classSizeLabel(selectedClass.capacity)}</p>
               </div>
+              <details>
+                <summary style={{ cursor: 'pointer', fontWeight: 800, color: '#5f3da4' }}>Register</summary>
+                <p style={{ color: '#6f628d', fontSize: 13 }}>Save a payment-pending registration, then collect payment in Square. Payment is required to confirm the seat.</p>
               <button
                 type="button"
                 onClick={() => void registerClass(selectedClass.id)}
@@ -451,8 +454,9 @@ export default function StaffFamilyDetailPage() {
                   fontWeight: 800,
                 }}
               >
-                {registeringClassId === selectedClass.id ? 'Saving...' : 'Pre-register'}
+                {registeringClassId === selectedClass.id ? 'Saving...' : 'Pay at counter'}
               </button>
+              </details>
             </div>
           ) : null}
         </div>

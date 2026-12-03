@@ -11,8 +11,12 @@ export const ids = {
   otherPerson: '30000000-0000-4000-8000-000000000002', klass: '40000000-0000-4000-8000-000000000001',
 };
 
-export function loadSquareModules({ env = {}, fetch: fetchImpl = globalThis.fetch, mocks = {} } = {}) {
+export function loadSquareModules({ env = {}, fetch: fetchImpl = globalThis.fetch, mocks = {}, now } = {}) {
   const cache = new Map();
+  const Clock = now === undefined ? Date : class extends Date {
+    constructor(...args) { super(...(args.length ? args : [now])); }
+    static now() { return new Date(now).getTime(); }
+  };
   const processMock = { env: { SQUARE_ENVIRONMENT:'sandbox',SQUARE_ACCESS_TOKEN:'sandbox-test-token',SQUARE_LOCATION_ID:'test-location',
     SUPABASE_SERVICE_ROLE_KEY:'test-only-return-signing-key',
     NEXT_PUBLIC_SITE_URL:'http://localhost:3000', ...env } };
@@ -27,7 +31,7 @@ export function loadSquareModules({ env = {}, fetch: fetchImpl = globalThis.fetc
       if (name === '@/lib/logger') return { logger:{ info(){},warn(){},error(){} } };
       if (name.startsWith('@/')) return load(`src/${name.slice(2)}.ts`);
       return require(name);
-    }, process:processMock, fetch:fetchImpl, Response, Request, URL, URLSearchParams, Buffer, Date, Intl, AbortSignal, console, setTimeout, clearTimeout });
+    }, process:processMock, fetch:fetchImpl, Response, Request, URL, URLSearchParams, Buffer, Date: Clock, Intl, AbortSignal, console, setTimeout, clearTimeout });
     return exports;
   }
   return { load,env:processMock.env };
