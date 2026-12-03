@@ -20,7 +20,12 @@ export async function POST(req: Request) {
   if (body.action === 'transfer' && body.confirmation !== 'TRANSFER DEPOSIT AND RELEASE SOURCE DATE') {
     return Response.json({ ok: false, error: 'Confirm the deposit transfer and release of the mistaken date.' }, { status: 400, headers });
   }
-  const input = { sourceId: body.source_id, targetId: body.target_id };
+  if (body.confirmed_target_household_id !== undefined && (!isUuid(body.confirmed_target_household_id)
+    || body.family_confirmation !== 'OWNER CONFIRMS BOTH RESERVATIONS ARE FOR THE SAME FAMILY')) {
+    return Response.json({ ok: false, error: 'Confirm the destination account belongs to the same family.' }, { status: 400, headers });
+  }
+  const input = { sourceId: body.source_id, targetId: body.target_id,
+    confirmedTargetHouseholdId: body.confirmed_target_household_id };
   try {
     const result = body.action === 'preview'
       ? await previewPartyDepositTransfer(context.admin, input)

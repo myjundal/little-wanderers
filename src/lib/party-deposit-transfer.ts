@@ -7,10 +7,10 @@ type Booking = InvoiceBooking & {
   updated_at: string; notes: string | null; price_quote_cents: number;
   remaining_balance_payment_url: string | null; attendance_finalized_at: string | null;
 } & Record<string, unknown>;
-type Input = { sourceId: string; targetId: string };
+type Input = { sourceId: string; targetId: string; confirmedTargetHouseholdId?: string };
 type Invoice = Omit<SquareInvoice, 'payment_requests'> & { delivery_method?: string; payment_requests?: Array<NonNullable<SquareInvoice['payment_requests']>[number] & { uid?: string }> };
 type Order = SquareOrder & { version: number };
-type Audit = { source: Booking; target: Booking; complete: boolean; lease: string | null };
+type Audit = { source: Booking; target: Booking; complete: boolean; lease: string | null; confirmedTargetHouseholdId?: string };
 const OWNER = '5054a175-2ba6-4023-a289-a9b0635ccc5f';
 const ACTION = 'party_deposit_transfer';
 
@@ -31,14 +31,22 @@ async function bookings(db: SupabaseClient, input: Input) {
   ensure(source && target && source.id !== target.id, 'Two distinct reservations are required.');
   return { source, target };
 }
-function validateDates(source: Booking, target: Booking) {
-  ensure(source.household_id === target.household_id, 'Reservations must belong to the same family.');
+function validateDates(source: Booking, target: Booking, input: Input) {
+  const separateAccounts = source.household_id !== target.household_id;
+  ensure(!separateAccounts || (input.confirmedTargetHouseholdId === target.household_id
+    && typeof source.birthday_child_name === 'string' && source.birthday_child_name.trim().length > 0
+    && source.birthday_child_name.trim().toLowerCase() === String(target.birthday_child_name ?? '').trim().toLowerCase()),
+  'Reservations must belong to the same family, or the owner must confirm both accounts and the birthday child must match.');
   ensure(source.price_quote_cents === 30000 && target.price_quote_cents === 30000, 'Party quotes must both be USD 300.');
   ensure(!source.attendance_finalized_at && !target.attendance_finalized_at, 'Completed attendance cannot be transferred.');
   ensure(Date.parse(target.start_time) > Date.now(), 'The destination party must be in the future.');
 }
-function emptyTarget(target: Booking) {
-  ensure(target.status === 'confirmed' && !target.square_environment && !target.square_order_id && !target.square_invoice_id
+function emptyTarget(target: Booking, input: Input) {
+  // A separately registered duplicate can stop before Square ever creates an invoice.
+  // Only a specifically owner-confirmed destination may use this path.
+  const unpaidDuplicate = input.confirmedTargetHouseholdId === target.household_id
+    && ['pending', 'confirmed'].includes(target.status) && !target.square_customer_id;
+  ensure(((target.status === 'confirmed' && !target.square_environment) || unpaidDuplicate) && !target.square_order_id && !target.square_invoice_id
     && !target.square_invoice_url && !target.remaining_balance_payment_url && target.deposit_paid_cents === 0
     && target.balance_paid_cents === 0 && !target.payment_review_required, 'Destination already has a payment or checkout.');
 }
@@ -60,9 +68,9 @@ async function provider(source: Booking) {
 }
 async function initial(db: SupabaseClient, input: Input) {
   const { source, target } = await bookings(db, input);
-  validateDates(source, target);
+  validateDates(source, target, input);
   ensure(source.status === 'confirmed' && !source.payment_review_required, 'Source must be a confirmed party.');
-  emptyTarget(target);
+  emptyTarget(target, input);
   const dependencies = await Promise.all(['guest_waiver_submissions', 'guest_waiver_sessions', 'party_guest_waivers'].map(table =>
     read(db.from(table).select('party_booking_id').in('party_booking_id', [source.id, target.id]).limit(1))));
   ensure(dependencies.every(rows => rows?.length === 0), 'Party guest waivers require reconciliation before combining reservations.');
@@ -107,7 +115,7 @@ export async function transferPartyDeposit(db: SupabaseClient, input: Input) {
   let event = await read(db.from('membership_events').select('id,action,household_id,notes,created_by_user_id,created_by_role').eq('id', id).maybeSingle());
   if (!event) {
     const prepared = await initial(db, input);
-    const audit: Audit = { source: prepared.source, target: prepared.target, complete: false, lease: null };
+    const audit: Audit = { source: prepared.source, target: prepared.target, complete: false, lease: null, confirmedTargetHouseholdId: input.confirmedTargetHouseholdId };
     const inserted = await db.from('membership_events').insert({ id, household_id: prepared.source.household_id,
       action: ACTION, notes: JSON.stringify(audit), created_by_user_id: OWNER, created_by_role: 'owner' });
     if (inserted.error && inserted.error.code !== '23505') throw new Error(inserted.error.message);
@@ -115,7 +123,8 @@ export async function transferPartyDeposit(db: SupabaseClient, input: Input) {
   }
   ensure(event && event.action === ACTION && event.created_by_user_id === OWNER && event.created_by_role === 'owner', 'Invalid transfer audit.');
   const audit = JSON.parse(event.notes) as Audit;
-  ensure(audit.source.id === input.sourceId && audit.target.id === input.targetId && event.household_id === audit.source.household_id, 'This source has another destination.');
+  ensure(audit.source.id === input.sourceId && audit.target.id === input.targetId && event.household_id === audit.source.household_id
+    && audit.confirmedTargetHouseholdId === input.confirmedTargetHouseholdId, 'This source has another destination or family confirmation.');
   ensure(!audit.lease || Date.parse(audit.lease) <= Date.now(), 'Transfer is already in progress.');
   audit.lease = new Date(Date.now() + 120000).toISOString();
   const lockedNotes = JSON.stringify(audit);
@@ -127,12 +136,12 @@ export async function transferPartyDeposit(db: SupabaseClient, input: Input) {
     const moved = source.start_time === audit.target.start_time && source.end_time === audit.target.end_time && source.notes?.includes(marker);
     sameReservation(source, moved ? { ...audit.source, start_time: audit.target.start_time, end_time: audit.target.end_time } : audit.source);
     sameReservation(target, audit.target);
-    validateDates(audit.source, audit.target);
-    const cancelled = target.status === 'cancelled' && target.notes?.includes(marker) && !target.square_environment
+    validateDates(audit.source, audit.target, input);
+    const cancelled = target.status === 'cancelled' && target.notes?.includes(marker) && target.square_environment === audit.target.square_environment
       && !target.square_invoice_id && !target.square_order_id && target.deposit_paid_cents === 0 && target.balance_paid_cents === 0;
     ensure(source.status === 'confirmed' && source.square_invoice_id === audit.source.square_invoice_id
       && source.square_order_id === audit.source.square_order_id && source.square_environment === audit.source.square_environment, 'Source mapping changed.');
-    if (!cancelled) emptyTarget(target);
+    if (!cancelled) emptyTarget(target, input);
     ensure(!moved || cancelled, 'The duplicate reservation must be cancelled first.');
     let { invoice } = await provider(source);
     const due = partyInvoiceDueDates(audit.source.created_at, audit.target.start_time, audit.source.square_invoice_timezone || 'America/New_York').balance;
@@ -152,7 +161,7 @@ export async function transferPartyDeposit(db: SupabaseClient, input: Input) {
     sameReservation(target, audit.target);
     const now = new Date().toISOString();
     if (!cancelled) {
-      emptyTarget(target);
+      emptyTarget(target, input);
       target = await guardedUpdate(db, target, { status: 'cancelled', status_updated_at: now, remaining_balance_cents: 0,
         notes: [target.notes, `${marker} Empty duplicate superseded by paid reservation ${source.id} for ${audit.target.start_time}. Its original USD 150.00 deposit and invoice ${invoice.id} are preserved. No refund or new charge.`].filter(Boolean).join('\n\n') });
     }

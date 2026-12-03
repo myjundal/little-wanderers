@@ -151,6 +151,7 @@ test('transfer route requires personal owner access, same origin and explicit se
   assert.equal((await route.POST(request({}, 'https://other.test'))).status, 403);
   assert.equal((await route.POST(request())).status, 400);
   assert.equal((await route.POST(request({ action: 'preview', deposit_cents: 14999 }))).status, 400);
+  assert.equal((await route.POST(request({ confirmed_target_household_id: h.target.id }))).status, 400);
   assert.equal(calls, 0);
   assert.equal((await route.POST(request({ action: 'preview' }))).status, 200);
   assert.equal((await route.POST(request({ confirmation: 'TRANSFER DEPOSIT AND RELEASE SOURCE DATE' }))).status, 200);
@@ -158,7 +159,14 @@ test('transfer route requires personal owner access, same origin and explicit se
 });
 
 test('installed PostgreSQL protections allow schedule correction while keeping the invoice association immutable', async t => {
+  for (const separateAccount of [false, true]) {
   const h = fixture(), pg = new PGlite(); t.after(() => pg.close());
+  const targetHousehold = '20000000-0000-4000-8000-000000000002';
+  if (separateAccount) {
+    h.source.birthday_child_name = 'Syrus'; h.target.birthday_child_name = 'Syrus';
+    h.target.status = 'pending'; h.target.square_environment = 'production';
+    h.input.confirmedTargetHouseholdId = targetHousehold;
+  }
   await pg.exec(fs.readFileSync('tests/fixtures/party-invoice-installed.sql', 'utf8'));
   await pg.exec(`alter table party_bookings add column attendance_finalized_at timestamptz, add column room text,
     add column is_private boolean default false, add column two_week_reminder_sent_at timestamptz, add column final_details_email_sent_at timestamptz;
@@ -168,7 +176,7 @@ test('installed PostgreSQL protections allow schedule correction while keeping t
     create table party_guest_waivers(party_booking_id uuid, waiver_id uuid, primary key (party_booking_id, waiver_id));`);
   const admin = localSquareAdmin(pg);
   for (const old of [h.source, h.target]) {
-    const row = { ...old, household_id: '20000000-0000-4000-8000-000000000001', updated_at: '2098-11-30T18:00:00Z' };
+    const row = { ...old, household_id: separateAccount && old.id === h.target.id ? targetHousehold : '20000000-0000-4000-8000-000000000001', updated_at: '2098-11-30T18:00:00Z' };
     const inserted = await admin.from('party_bookings').insert(row).select('*').single(); assert.equal(inserted.error, null);
   }
   const forbidden = await admin.from('party_bookings').update({ square_invoice_id: null }).eq('id', h.source.id);
@@ -180,4 +188,35 @@ test('installed PostgreSQL protections allow schedule correction while keeping t
   assert.equal(paid.square_invoice_id, 'invoice'); assert.equal(paid.deposit_paid_cents, 15000);
   assert.equal(duplicate.status, 'cancelled'); assert.equal(duplicate.deposit_paid_cents, 0);
   assert.equal((await h.api.transferPartyDeposit(admin, h.input)).complete, true);
+  }
+});
+
+test('owner-confirmed duplicate accounts can transfer an unstarted checkout without merging either family', async () => {
+  const h = fixture();
+  h.source.birthday_child_name = 'Syrus'; h.target.birthday_child_name = 'Syrus';
+  h.target.household_id = 'second-family'; h.target.status = 'pending'; h.target.square_environment = 'production';
+  const input = { ...h.input, confirmedTargetHouseholdId: 'second-family' };
+  await h.api.previewPartyDepositTransfer(h.admin, input);
+  assert.equal(h.admin.writes.length, 0);
+  await h.api.transferPartyDeposit(h.admin, input);
+  assert.equal(h.source.household_id, 'family'); assert.equal(h.target.household_id, 'second-family');
+  assert.equal(h.source.start_time, h.target.start_time); assert.equal(h.target.status, 'cancelled');
+  assert.equal(h.source.deposit_paid_cents, 15000); assert.equal(h.source.square_invoice_id, 'invoice');
+  assert.equal(h.invoice.payment_requests[1].due_date, '2098-12-12');
+  assert.equal((await h.api.transferPartyDeposit(h.admin, input)).complete, true);
+});
+
+test('duplicate-account confirmation must match the destination and child and cannot bypass a started invoice', async () => {
+  for (const scenario of ['household', 'child', 'invoice', 'order', 'customer', 'url']) {
+    const h = fixture();
+    h.source.birthday_child_name = 'Syrus'; h.target.birthday_child_name = 'Syrus';
+    h.target.household_id = 'second-family'; h.target.status = 'pending'; h.target.square_environment = 'production';
+    if (scenario === 'child') h.target.birthday_child_name = 'Different';
+    if (scenario === 'invoice') h.target.square_invoice_id = 'another';
+    if (scenario === 'order') h.target.square_order_id = 'another';
+    if (scenario === 'customer') h.target.square_customer_id = 'another';
+    if (scenario === 'url') h.target.remaining_balance_payment_url = 'https://squareup.com/another';
+    await assert.rejects(h.api.transferPartyDeposit(h.admin, { ...h.input, confirmedTargetHouseholdId: scenario === 'household' ? 'wrong' : 'second-family' }), scenario);
+    assert.equal(h.admin.writes.length, 0); assert.equal(h.providerWrites.length, 0);
+  }
 });
