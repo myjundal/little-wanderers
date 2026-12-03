@@ -48,7 +48,7 @@ test('customers can choose January directly and both navigation buttons stay out
   ] });
   let picker = h.all(n => n.props['aria-label'] === 'Choose calendar month')[0];
   assert.equal(picker.props.value, '2026-12');
-  assert.ok(h.all(n => n.type === 'option' && n.props.value === '2027-01').length);
+  assert.equal(h.all(n => n.type === 'option' && n.props.value === '2027-01')[0].props.children, 'Jan 2027');
   picker.props.onChange({ target: { value: '2027-01' } }); h.render();
   picker = h.all(n => n.props['aria-label'] === 'Choose calendar month')[0];
   assert.equal(picker.props.value, '2027-01');

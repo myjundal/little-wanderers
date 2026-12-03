@@ -112,8 +112,8 @@ export default function AvailabilityCalendar({
   const monthValue = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}`;
   // Cursor is a calendar month, not an instant. Format its date parts without
   // converting local midnight into the previous UTC month in eastern time zones.
-  const monthLabel = (year: number, month: number) => new Intl.DateTimeFormat('en-US', {
-    month: 'long', year: 'numeric', timeZone: 'UTC',
+  const monthLabel = (year: number, month: number, short = false) => new Intl.DateTimeFormat('en-US', {
+    month: short ? 'short' : 'long', year: 'numeric', timeZone: 'UTC',
   }).format(new Date(Date.UTC(year, month, 1)));
   const monthOptions = useMemo(() => {
     const [year, month] = ymd(new Date(), timeZone).split('-').map(Number);
@@ -232,11 +232,11 @@ export default function AvailabilityCalendar({
               const [year, month] = event.target.value.split('-').map(Number);
               setCursor(new Date(year, month - 1, 1));
             }}
-            style={{ flex: 1, minWidth: 0, minHeight: 44, padding: '8px 10px', border: '1px solid #d4b9fb', borderRadius: 12, background: '#fff', color: '#4f3f82', font: 'inherit', fontWeight: 700 }}
+            style={{ flex: 1, minWidth: 0, minHeight: 44, padding: '8px 10px', border: '1px solid #d4b9fb', borderRadius: 12, background: '#fff', color: '#4f3f82', font: 'inherit', fontSize: 14, fontWeight: 700 }}
           >
             {monthOptions.map(value => {
               const [year, month] = value.split('-').map(Number);
-              return <option key={value} value={value}>{monthLabel(year, month - 1)}</option>;
+              return <option key={value} value={value}>{monthLabel(year, month - 1, true)}</option>;
             })}
           </select> : <b style={{ color: '#4f3f82' }}>{monthLabel(cursor.getFullYear(), cursor.getMonth())}</b>}
           <button
