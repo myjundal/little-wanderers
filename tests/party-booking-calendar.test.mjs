@@ -25,8 +25,8 @@ test('calendar labels distinguish cancelled duplicates from active parties and r
     react: React, '@/lib/party-config': config, '@/lib/party-calendar': calendar, './party-booking-calendar.module.css': {},
   }, { React }).default;
   const html = renderToStaticMarkup(React.createElement(Calendar, { date: '2027-01-23', onDateChange() {}, items: [
-    { id: 'paid', start_time: '2027-01-23T15:00:00Z', status: 'confirmed', birthday_child_name: 'Syrus', household_name: 'Leon' },
-    { id: 'empty', start_time: '2027-01-23T15:00:00Z', status: 'cancelled', birthday_child_name: 'Syrus', household_name: 'Leon' },
+    { id: 'paid', start_time: '2027-01-23T15:00:00Z', end_time: '2027-01-23T18:00:00Z', is_private: false, status: 'confirmed', birthday_child_name: 'Syrus', household_name: 'Leon' },
+    { id: 'empty', start_time: '2027-01-23T15:00:00Z', end_time: '2027-01-23T18:00:00Z', is_private: false, status: 'cancelled', birthday_child_name: 'Syrus', household_name: 'Leon' },
   ] }));
   assert.match(html, /Saturday, January 23, 2027, 1 party, 1 cancelled/);
   assert.match(html, /aria-pressed="true"/); assert.match(html, /10:00 AM/); assert.match(html, /Syrus/);
@@ -45,4 +45,41 @@ test('calendar labels distinguish cancelled duplicates from active parties and r
   assert.equal(calendar.partyCalendarDays('2026-12')[0], '2026-12-04');
   const november = calendar.partyCalendarDays('2026-11');
   assert.deepEqual(Array.from(november.slice(0, 3)), ['2026-10-30', '2026-10-31', '2026-11-01']);
+});
+
+ test('owner calendar renders only weekend dates, keeps both party pill types visible and selects the exact booking', () => {
+  const selected = [], dates = [];
+  const styles = { pill: 'party-pill', privatePill: 'private-pill' };
+  const react = { ...React, useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}] };
+  const Calendar = loadModule('src/components/staff/PartyBookingCalendar.tsx', {
+    react, '@/lib/party-config': config, '@/lib/party-calendar': calendar, './party-booking-calendar.module.css': styles,
+  }, { React: react }).default;
+  const items = [
+    { id: 'regular', start_time: '2027-01-23T15:00:00Z', end_time: '2027-01-23T18:00:00Z', is_private: false, status: 'confirmed', birthday_child_name: 'Morning child', household_name: 'Morning family' },
+    { id: 'private', start_time: '2027-01-23T20:00:00Z', end_time: '2027-01-23T23:00:00Z', is_private: true, status: 'confirmed', birthday_child_name: 'Private child', household_name: 'Private family' },
+    { id: 'request', start_time: '2027-01-24T20:00:00Z', end_time: '2027-01-24T23:00:00Z', is_private: false, status: 'pending', birthday_child_name: null, household_name: 'Request family' },
+    { id: 'weekday', start_time: '2027-01-25T20:00:00Z', end_time: '2027-01-25T23:00:00Z', is_private: true, status: 'confirmed', birthday_child_name: 'Weekday', household_name: 'Weekday family' },
+  ];
+  const tree = Calendar({ items, date: '2027-01-23', onDateChange: date => dates.push(date), onPartySelect: (id, date) => selected.push([id, date]) });
+  const nodes = []; const visit = node => {
+    if (Array.isArray(node)) return node.forEach(visit);
+    if (!React.isValidElement(node)) return;
+    nodes.push(node); visit(node.props.children);
+  }; visit(tree);
+  const dayNodes = nodes.filter(n => n.props['data-party-date']);
+  assert.ok(dayNodes.every(n => [5,6,0].includes(new Date(n.props['data-party-date']).getUTCDay())));
+  const pills = nodes.filter(n => n.props['data-party-id']);
+  assert.deepEqual(pills.map(n => n.props['data-party-id']), ['regular', 'private', 'request']);
+  assert.equal(pills[0].props.className.trim(), 'party-pill');
+  assert.match(pills[1].props.className, /private-pill/);
+  assert.match(pills[1].props['aria-label'], /3:00 PM.*Private child.*Private/);
+  assert.match(pills[2].props['aria-label'], /Request/);
+  pills[1].props.onClick(); assert.deepEqual(selected, [['private', '2027-01-23']]); assert.deepEqual(dates, []);
+  nodes.find(n => n.props['aria-label']?.startsWith('Sunday, January 24')).props.onClick();
+  assert.deepEqual(dates, ['2027-01-24']);
+  const html = renderToStaticMarkup(tree);
+  assert.match(html, /Friday through Sunday/); assert.doesNotMatch(html, /data-party-id="weekday"/);
+  const containsButton = node => Array.isArray(node) ? node.some(containsButton)
+    : React.isValidElement(node) && (node.type === 'button' || containsButton(node.props.children));
+  for (const button of nodes.filter(n => n.type === 'button')) assert.equal(containsButton(button.props.children), false);
 });

@@ -1333,7 +1333,7 @@ export default function StaffDashboard({ view = 'overview', canManageClasses = f
         <p style={{ margin: 0, color: '#7a63a5', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Party booking management</p>
         <h2 style={{ margin: '8px 0 4px', color: '#4f3f82' }}>Birthday party calendar</h2>
         <p style={{ margin: 0, color: '#6d6480' }}>Parties move to Completed parties after their scheduled end time. Booking details and attendance stay available.</p>
-        <PartyBookingCalendar items={partyBookings} date={partyDate} onDateChange={date => { setPartyDate(date); setSelectedBookingId(null); }} />
+        <PartyBookingCalendar items={partyBookings} date={partyDate} onDateChange={date => { setPartyDate(date); setSelectedBookingId(null); }} onPartySelect={(id, date) => { setPartyDate(date); setSelectedBookingId(id); }} />
         {!loading && visibleParties.length === 0 && <p role="status">No parties on this date. Choose another date or view All bookings.</p>}
         {partyGroups.cancellationRequests.length > 0 && <p role="status" style={{ padding: 14, borderRadius: 12, background: '#fff0fb', color: '#8a3f6b', fontWeight: 700 }}>
           {partyGroups.cancellationRequests.length} cancellation request{partyGroups.cancellationRequests.length === 1 ? '' : 's'} awaiting review. These times remain booked on the public calendar until you cancel the booking.
