@@ -19,11 +19,13 @@ export default async function StaffPartiesPage() {
         <StaffToolNav active="parties" includeMembershipManagement={role === 'owner' || role === 'admin'} />
       </div>
 
-      <PartyManagement canEditSchedule={role === 'owner' || role === 'admin'} />
-      {(role === 'owner' || role === 'admin') && <details open style={{ marginTop: 32 }}>
-        <summary style={{ padding: 16, cursor: 'pointer', color: '#5f3da4', fontWeight: 700 }}>All bookings &amp; requests</summary>
+      {(role === 'owner' || role === 'admin') ? <>
         <StaffDashboard view="parties" />
-      </details>}
+        <details style={{ marginTop: 24 }}>
+          <summary style={{ padding: 16, cursor: 'pointer', color: '#5f3da4', fontWeight: 700 }}>Today’s check-in &amp; waivers</summary>
+          <PartyManagement canEditSchedule />
+        </details>
+      </> : <PartyManagement />}
     </main>
   );
 }

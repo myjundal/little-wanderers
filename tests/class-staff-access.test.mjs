@@ -89,7 +89,9 @@ async function dashboardHarness(canManageClasses) {
   const { default: Dashboard } = loadModule('src/components/staff/StaffDashboard.tsx', {
     react,
     '@/lib/party-booking-groups': loadModule('src/lib/party-booking-groups.ts'),
-    '@/lib/party-config': { PARTY_TIME_ZONE: 'America/New_York' },
+    '@/lib/party-config': loadModule('src/lib/party-config.ts'),
+    '@/lib/party-calendar': loadModule('src/lib/party-calendar.ts', { '@/lib/party-config': loadModule('src/lib/party-config.ts') }),
+    '@/components/staff/PartyBookingCalendar': () => null,
     '@/lib/party-management': { PARTY_SCHEDULE_UPDATED_EVENT: 'party-schedule-updated' },
     '@/components/staff/PartyPrivacyEditor': () => null,
     '@/lib/private-party-open-play': { PARTY_PRIVACY_UPDATED_EVENT: 'party-privacy-updated' },

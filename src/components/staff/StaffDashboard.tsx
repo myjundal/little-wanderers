@@ -7,7 +7,9 @@ import { PARTY_PRIVACY_UPDATED_EVENT } from '@/lib/private-party-open-play';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import PartyGuestWaivers from '@/components/waivers/PartyGuestWaivers';
 import PartyScheduleEditor, { type PartySchedule } from '@/components/staff/PartyScheduleEditor';
-import { PARTY_TIME_ZONE } from '@/lib/party-config';
+import PartyBookingCalendar from '@/components/staff/PartyBookingCalendar';
+import { partiesOnDate } from '@/lib/party-calendar';
+import { getPartyDateKey, PARTY_TIME_ZONE } from '@/lib/party-config';
 import { PARTY_SCHEDULE_UPDATED_EVENT } from '@/lib/party-management';
 import StaffFamilyRegistration from '@/components/staff/StaffFamilyRegistration';
 import Link from 'next/link';
@@ -424,6 +426,7 @@ export default function StaffDashboard({ view = 'overview', canManageClasses = f
   const [occupancy, setOccupancy] = useState<OccupancyState | null>(null);
   const [classes, setClasses] = useState<ClassItem[]>([]);
   const [partyBookings, setPartyBookings] = useState<PartyBookingItem[]>([]);
+  const [partyDate, setPartyDate] = useState<string | null>(() => getPartyDateKey(new Date()));
   const [partyNow, setPartyNow] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
@@ -472,10 +475,11 @@ export default function StaffDashboard({ view = 'overview', canManageClasses = f
     setClassView('sessions');
   };
 
-  const partyGroups = useMemo(() => groupPartyBookings(partyBookings, partyNow), [partyBookings, partyNow]);
+  const visibleParties = useMemo(() => partyDate ? partiesOnDate(partyBookings, partyDate) : partyBookings, [partyBookings, partyDate]);
+  const partyGroups = useMemo(() => groupPartyBookings(visibleParties, partyNow), [visibleParties, partyNow]);
   const defaultPartyBooking = partyGroups.cancellationRequests[0] ?? partyGroups.requests[0] ?? partyGroups.confirmed[0]
     ?? partyGroups.completed[0] ?? partyGroups.cancelled[0] ?? null;
-  const selectedBooking = partyBookings.find((item) => item.id === selectedBookingId) ?? defaultPartyBooking;
+  const selectedBooking = visibleParties.find((item) => item.id === selectedBookingId) ?? defaultPartyBooking;
 
   const scheduledClasses = useMemo(() => classes.filter((item) => item.status !== 'cancelled'), [classes]);
   const cancelledClasses = useMemo(() => classes.filter((item) => item.status === 'cancelled'), [classes]);
@@ -1327,8 +1331,10 @@ export default function StaffDashboard({ view = 'overview', canManageClasses = f
       {view === 'parties' && (
       <section id="party-management" style={sectionStyle}>
         <p style={{ margin: 0, color: '#7a63a5', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Party booking management</p>
-        <h2 style={{ margin: '8px 0 4px', color: '#4f3f82' }}>Review and manage scheduled party bookings</h2>
+        <h2 style={{ margin: '8px 0 4px', color: '#4f3f82' }}>Birthday party calendar</h2>
         <p style={{ margin: 0, color: '#6d6480' }}>Parties move to Completed parties after their scheduled end time. Booking details and attendance stay available.</p>
+        <PartyBookingCalendar items={partyBookings} date={partyDate} onDateChange={date => { setPartyDate(date); setSelectedBookingId(null); }} />
+        {!loading && visibleParties.length === 0 && <p role="status">No parties on this date. Choose another date or view All bookings.</p>}
         {partyGroups.cancellationRequests.length > 0 && <p role="status" style={{ padding: 14, borderRadius: 12, background: '#fff0fb', color: '#8a3f6b', fontWeight: 700 }}>
           {partyGroups.cancellationRequests.length} cancellation request{partyGroups.cancellationRequests.length === 1 ? '' : 's'} awaiting review. These times remain booked on the public calendar until you cancel the booking.
         </p>}
@@ -1347,7 +1353,7 @@ export default function StaffDashboard({ view = 'overview', canManageClasses = f
                 title={group.title}
                 count={group.items.length}
                 empty={group.empty}
-                defaultOpen={group.defaultOpen}
+                defaultOpen={partyDate !== null || group.defaultOpen}
                 tone={group.tone}
               >
             {group.items.map((item) => (

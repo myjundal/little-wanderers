@@ -15,7 +15,7 @@ const party = (id, patch = {}) => ({
   ...patch,
 });
 
-test('owners and admins see all bookings expanded on arrival; staff keep the attendance view', async () => {
+test('owners and admins see the calendar first; staff keep the attendance view', async () => {
   for (const role of ['owner', 'admin', 'staff']) {
     const Page = loadModule('src/app/staff/parties/page.tsx', {
       '@/lib/authz': { getCurrentUserRole: async () => ({ role }) },
@@ -26,7 +26,7 @@ test('owners and admins see all bookings expanded on arrival; staff keep the att
     const html = renderToStaticMarkup(await Page());
     assert.ok(html.includes('Today’s parties'));
     if (role === 'staff') assert.ok(!html.includes('Upcoming bookings'));
-    else assert.match(html, /<details open=""[^>]*>.*Upcoming bookings/s);
+    else { assert.ok(html.indexOf('Upcoming bookings') < html.indexOf('<details')); assert.match(html, /Today’s check-in &amp; waivers/); }
   }
 });
 
@@ -86,7 +86,9 @@ test('dashboard moves parties while open, labels completed details and keeps att
     party('cancellation', { start_time: '2026-11-13T15:00:00-05:00', end_time: '2026-11-13T18:00:00-05:00', notes: '[Cancellation requested at 2026-11-01]' })];
   const { default: Dashboard } = loadModule('src/components/staff/StaffDashboard.tsx', {
     react, 'next/link': 'a', '@/lib/party-booking-groups': grouping,
-    '@/lib/party-config': { PARTY_TIME_ZONE: 'America/New_York' },
+    '@/lib/party-config': { PARTY_TIME_ZONE: 'America/New_York', getPartyDateKey: () => '2026-11-01' },
+    '@/lib/party-calendar': loadModule('src/lib/party-calendar.ts', { '@/lib/party-config': loadModule('src/lib/party-config.ts') }),
+    '@/components/staff/PartyBookingCalendar': () => null,
     '@/lib/party-management': { PARTY_SCHEDULE_UPDATED_EVENT: 'party-schedule-updated' },
     '@/components/staff/PartyPrivacyEditor': () => null,
     '@/lib/private-party-open-play': { PARTY_PRIVACY_UPDATED_EVENT: 'party-privacy-updated' },
@@ -113,6 +115,13 @@ test('dashboard moves parties while open, labels completed details and keeps att
   };
   const group = title => all(node => node.props.title === title)[0].props;
   render(); await new Promise(resolve => setImmediate(resolve)); render();
+  const calendar = () => all(node => typeof node.props.onDateChange === 'function')[0];
+  assert.equal(group('Confirmed parties').count, 1);
+  assert.equal(group('Cancellation requests').count, 0);
+  calendar().props.onDateChange('2026-11-13'); render();
+  assert.equal(group('Cancellation requests').count, 1);
+  assert.equal(group('Confirmed parties').count, 0);
+  calendar().props.onDateChange(null); render();
   assert.equal(all(node => node.props.title)[0].props.title, 'Cancellation requests');
   assert.equal(group('Cancellation requests').count, 1);
   assert.equal(group('Cancellation requests').defaultOpen, true);
