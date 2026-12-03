@@ -148,6 +148,10 @@ test('dashboard moves parties while open, labels completed details and keeps att
   assert.equal(group('Completed parties').children[0].props.children[1],false);
   assert.equal(group('Confirmed parties').children[0].props.children[1].props.id,'party-details-future');
   assert.equal(all(node => node.props.role === 'region' && node.props['aria-label'] === 'Selected party details').length,1);
+  calendar().props.onPartySelect('future', '2026-11-07'); render();
+  assert.equal(calendar().props.date, '2026-11-07');
+  assert.equal(group('Confirmed parties').children[0].props.children[1].props.id, 'party-details-future');
+  assert.equal(group('Completed parties').count, 0);
 });
 
 test('public party calendar excludes cancelled bookings and uses no-store', async () => {
