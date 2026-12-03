@@ -4,7 +4,7 @@
 .toolbar p { margin: 0; color: #6d6480; }
 .controls { display: flex; flex-wrap: wrap; gap: 8px; }
 .controls button { min-height: 44px; padding: 8px 14px; border: 1px solid #d9c8f7; border-radius: 12px; color: #5f3da4; background: #fff; font: inherit; font-weight: 700; cursor: pointer; }
-.grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
 .weekday { text-align: center; padding: 8px 0; font-weight: 700; font-size: 13px; }
 .day { min-width: 0; min-height: 116px; display: flex; flex-direction: column; gap: 5px; text-align: left; padding: 10px; border: 1px solid #e0d3ed; border-radius: 12px; color: #4f3f82; background: #fff; font: inherit; cursor: pointer; }
 .outside { background: #f6f3f9; color: #756c83; }

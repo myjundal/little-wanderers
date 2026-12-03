@@ -2,22 +2,23 @@
 
 import { useState } from 'react';
 import { getPartyDateKey, PARTY_TIME_ZONE } from '@/lib/party-config';
-import { partiesOnDate, partyCalendarDays, shiftPartyMonth } from '@/lib/party-calendar';
+import { currentPartyWeekend, partiesOnDate, partyCalendarDays, shiftPartyMonth } from '@/lib/party-calendar';
 import styles from './party-booking-calendar.module.css';
 
 type CalendarParty = { id: string; start_time: string; status: string; birthday_child_name: string | null; household_name: string };
-const weekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const weekdays = ['Fri', 'Sat', 'Sun'];
 const dateLabel = (date: string, options: Intl.DateTimeFormatOptions) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: PARTY_TIME_ZONE, ...options });
 
 export default function PartyBookingCalendar({ items, date, onDateChange }: { items: CalendarParty[]; date: string | null; onDateChange: (date: string | null) => void }) {
   const today = getPartyDateKey(new Date());
-  const [month, setMonth] = useState(() => (date ?? today).slice(0, 7));
+  const weekend = currentPartyWeekend();
+  const [month, setMonth] = useState(() => (date ?? weekend).slice(0, 7));
   return <section className={styles.calendar} aria-label="Party booking calendar">
     <div className={styles.toolbar}>
-      <div><h2>{dateLabel(`${month}-01`, { month: 'long', year: 'numeric' })}</h2><p>Choose a date to see its parties · Eastern Time</p></div>
+      <div><h2>{dateLabel(`${month}-01`, { month: 'long', year: 'numeric' })}</h2><p>Friday–Sunday · Choose a date to see its parties · Eastern Time</p></div>
       <div className={styles.controls}>
         <button type="button" aria-label="Previous month" onClick={() => setMonth(shiftPartyMonth(month, -1))}>‹</button>
-        <button type="button" onClick={() => { setMonth(today.slice(0, 7)); onDateChange(today); }}>Today</button>
+        <button type="button" onClick={() => { setMonth(weekend.slice(0, 7)); onDateChange(weekend); }}>This weekend</button>
         <button type="button" aria-label="Next month" onClick={() => setMonth(shiftPartyMonth(month, 1))}>›</button>
         <button type="button" aria-pressed={date === null} onClick={() => onDateChange(null)}>All bookings</button>
       </div>

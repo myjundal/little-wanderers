@@ -87,7 +87,7 @@ test('dashboard moves parties while open, labels completed details and keeps att
   const { default: Dashboard } = loadModule('src/components/staff/StaffDashboard.tsx', {
     react, 'next/link': 'a', '@/lib/party-booking-groups': grouping,
     '@/lib/party-config': { PARTY_TIME_ZONE: 'America/New_York', getPartyDateKey: () => '2026-11-01' },
-    '@/lib/party-calendar': loadModule('src/lib/party-calendar.ts', { '@/lib/party-config': loadModule('src/lib/party-config.ts') }),
+    '@/lib/party-calendar': { ...loadModule('src/lib/party-calendar.ts', { '@/lib/party-config': loadModule('src/lib/party-config.ts') }), currentPartyWeekend: () => '2026-11-01' },
     '@/components/staff/PartyBookingCalendar': () => null,
     '@/lib/party-management': { PARTY_SCHEDULE_UPDATED_EVENT: 'party-schedule-updated' },
     '@/components/staff/PartyPrivacyEditor': () => null,
