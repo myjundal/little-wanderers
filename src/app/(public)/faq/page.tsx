@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { OPEN_PLAY_PRICING } from '@/lib/open-play-age-pricing';
 import type { ReactNode } from 'react';
 
 export const metadata = {
@@ -31,7 +32,7 @@ const faqItems = [
   { q: 'Is drop-off permitted for open play?', a: 'No. Little Wanderers is a caregiver-accompanied space, so children must be with a caregiver at all times. For kids-only classes, caregivers should remain onsite outside the classroom.' },
   { q: 'Are there time limits for open play?', a: 'Your reservation is an approximate arrival window, not a timed play session. Aim to arrive within the window, then stay until you are ready to leave, up to closing.' },
   { q: 'Do I need to reserve in advance?', a: <>Reservations are highly recommended on weekends. Please <Link href="/open-play">reserve your arrival window</Link> before coming. Each hourly arrival window has space for six children. See the calendar for availability. A signed family waiver is required. Walk-in availability during regular opening hours will depend on capacity.</> },
-  { q: 'How much is Open Play?', a: 'Children under 6 months are free. Ages 6–11 months are $10. For ages 12 months and older, the first child is $16 and each additional child age 6 months or older is $10. Up to two accompanying adults are included.' },
+  { q: 'How much is Open Play?', a: `Children ages ${OPEN_PLAY_PRICING.freeLabel} are free, with or without a sibling. Ages ${OPEN_PLAY_PRICING.infantLabel} are $10. For ages ${OPEN_PLAY_PRICING.standardLabel}, the first child is $16 and each additional child ${OPEN_PLAY_PRICING.additionalLabel} is $10. Up to two accompanying adults are included.` },
   { q: 'What happens if Little Wanderers is at capacity?', a: 'To keep the play space comfortable and safe, we limit capacity. If we are full when you arrive, admission may temporarily pause until space becomes available.' },
   { q: 'Can we leave and come back?', a: 'Open Play admission does not include re-entry once you leave for the day.' },
   { q: 'What is your cancellation policy?', a: 'Cancellation and rescheduling policies vary by booking type. Please review the policy shown when registering for a class or booking an event.' },

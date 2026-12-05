@@ -29,6 +29,7 @@ function reservationHarness({ member = false } = {}) {
   let index = 0;
   const react = { ...React, useEffect() {}, useCallback: fn => fn, useState(initial) { const i=index++; if (!(i in state)) state[i]=initial; return [state[i], next=>{state[i]=typeof next==='function'?next(state[i]):next;}]; } };
   const Component = loadModule('src/components/soft-opening/SoftOpeningReservation.tsx', {
+    '@/lib/open-play-age-pricing': loadModule('src/lib/open-play-age-pricing.ts'),
     '@/lib/private-party-open-play': loadModule('src/lib/private-party-open-play.ts', { '@/lib/party-config': loadModule('src/lib/party-config.ts') }),
     react, '@/components/waivers/BookingWaiverNextStep': () => null, 'next/link': 'a', 'next/image': 'img', './soft-opening.module.css': {},
     '@/lib/open-play-reservations': policy, '@/lib/birthdate': loadModule('src/lib/birthdate.ts'), '@/lib/open-play-birthdate': { parseOpenPlayBirthdate: value => loadModule('src/lib/birthdate.ts').parseBirthdate(value ?? '') }, '@/lib/soft-opening-pricing': { softOpeningAmount: () => member ? 0 : 1600 },
