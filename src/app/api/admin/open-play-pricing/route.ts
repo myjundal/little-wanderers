@@ -20,7 +20,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
   if (body?.confirmation !== 'SYNC OPEN PLAY PRICING') return Response.json({ ok: false, error: 'Confirm the pricing sync.' }, { status: 400, headers });
   try {
-    return Response.json({ ok: true, ...await syncOpenPlayCatalog(body.updates) }, { headers });
+    return Response.json({ ok: true, ...await syncOpenPlayCatalog(body.updates, body.create_free_item ?? false) }, { headers });
   } catch (error) {
     return Response.json({ ok: false, error: error instanceof Error && !error.message.startsWith('Square request') ? error.message : 'Square pricing sync needs review. Preview before retrying.' }, { status: 409, headers });
   }
