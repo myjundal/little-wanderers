@@ -69,3 +69,36 @@ test('catalog access requires the personal owner and same origin, with no provid
     assert.equal(writes, allowed ? 1 : 0);
   }
 });
+
+test('free admission creation is explicit, fixed at zero, and uses one stable idempotency key', async () => {
+  const writes = [];
+  let existing = false;
+  const flow = loadSquareModules({ fetch: async (url, options = {}) => {
+    if (new URL(url).pathname === '/v2/catalog/list') return Response.json({ objects: existing ? [{ type: 'ITEM', id: 'saved-free', item_data: { name: 'Open Play · 0–6 months · Free' } }] : [] });
+    const body = JSON.parse(options.body); writes.push(body);
+    return Response.json({ catalog_object: { ...body.object, id: 'saved-free', version: 124 } });
+  } }).load('src/lib/square-open-play-pricing.ts');
+  await assert.rejects(flow.syncOpenPlayCatalog([]));
+  const result = await flow.syncOpenPlayCatalog([], true);
+  assert.equal(result.updated[0].id, 'saved-free');
+  assert.equal(writes[0].object.item_data.variations[0].item_variation_data.price_money.amount, 0);
+  await flow.syncOpenPlayCatalog([], true);
+  assert.equal(writes[0].idempotency_key, writes[1].idempotency_key);
+  existing = true;
+  assert.equal((await flow.syncOpenPlayCatalog([], true)).updated.length, 0);
+  assert.equal(writes.length, 2);
+});
+
+test('membership age descriptions can be aligned only when the existing monthly price is unchanged', async () => {
+  const h = harness();
+  h.item.item_data.name = 'Monthly Membership - Additional Child';
+  h.item.item_data.variations[0].item_variation_data.price_money.amount = 2000;
+  h.item.item_data.variations[0].item_variation_data.location_overrides[0].price_money.amount = 2000;
+  await h.flow.syncOpenPlayCatalog([{ id: 'admission', version: 123, tier: 'membership_sibling' }]);
+  assert.equal(h.writes[0].object.item_data.variations[0].item_variation_data.price_money.amount, 2000);
+  assert.match(h.writes[0].object.item_data.description, /age 7 months and older/);
+  assert.equal(h.writes[0].object.item_data.name, h.item.item_data.name);
+  h.item.item_data.variations[0].item_variation_data.price_money.amount = 1000;
+  await assert.rejects(h.flow.syncOpenPlayCatalog([{ id: 'admission', version: 123, tier: 'membership_sibling' }]), /unchanged/);
+  assert.equal(h.writes.length, 1);
+});
