@@ -82,6 +82,7 @@ function componentHarness({ paymentStatus, estimatedBirthday = false, staleReser
   let releaseReservations;
   const state=[],effects=[],requests=[],navigations=[];let i=0,mounted=false;
   const Component=loadModule('src/components/soft-opening/SoftOpeningReservation.tsx',{
+    '@/lib/open-play-age-pricing': loadModule('src/lib/open-play-age-pricing.ts'),
     '@/lib/private-party-open-play': loadModule('src/lib/private-party-open-play.ts', { '@/lib/party-config': loadModule('src/lib/party-config.ts') }),
     react:{...React,useState(initial){const n=i++;if(!(n in state))state[n]=initial;return[state[n],value=>{state[n]=typeof value==='function'?value(state[n]):value;}];},useCallback:fn=>fn,useEffect:fn=>{if(!mounted)effects.push(fn);}},
     '@/components/waivers/BookingWaiverNextStep': () => null, 'next/link':'a','next/image':()=>null,'./soft-opening.module.css':{},'@/lib/birthdate':formatting,'@/lib/open-play-birthdate':birthdates,'@/lib/open-play-reservations':policy,'@/lib/soft-opening-pricing':{softOpeningAmount:()=>1600},
