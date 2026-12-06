@@ -3,3 +3,5 @@
 .closingNotice{background:#fff2d8;border:1px solid #dab16a;border-radius:12px;padding:16px;margin:16px 0;color:#684b20;font-size:13px;line-height:1.6}.closingNotice p{margin:0 0 12px}
 
 .visits{display:grid;gap:16px;margin-bottom:28px}.visits>h2,.visits>p{margin:0}
+
+.visits{color:#514665}.visits label{display:grid;gap:7px;font-size:13px;font-weight:650}.visits input:not([type=checkbox]),.visits select{box-sizing:border-box;width:100%;min-width:0;border:1px solid #dcd1e5;border-radius:10px;background:white;padding:11px 12px;font:inherit;color:#514665;min-height:44px}.visits input:focus,.visits select:focus{outline:2px solid #bba3d2;outline-offset:2px}.visits button{border:1px solid #d7c6e6;background:#fffdf9;color:#73518e;border-radius:10px;padding:11px 14px;min-height:44px;font-weight:700;font-size:13px;cursor:pointer}.visits button:disabled{opacity:.45;cursor:not-allowed}.visits .check{display:flex;align-items:flex-start;gap:8px;line-height:1.6}.visits input[type=checkbox]{accent-color:#8c6aa9;width:18px;height:18px;flex-shrink:0}.visits h2,.visits h3{color:#51406e}.visits h3{font-family:Georgia,serif;font-size:22px;font-weight:500}

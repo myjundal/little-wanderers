@@ -77,7 +77,7 @@ export async function startOpenPlayPayment(db: SupabaseClient, r: OpenPlayPaymen
         return { paid: true, url: null };
     const cfg = squareConfig();
     // Claim the checkout before calling Square. Cancellation cannot race link creation.
-    checked(await db.from('open_play_reservations').update({ payment_choice: 'now', payment_environment: cfg.environment }).eq('id', r.id).eq('status', 'reserved').select('id').single());
+    checked(await db.from('open_play_reservations').update({ payment_choice: 'now', payment_environment: cfg.environment }).eq('id', r.id).eq('status', 'reserved').eq('payment_choice', r.payment_choice).eq('payment_status', r.payment_status).eq('amount_cents', r.amount_cents).select('id').single());
     if (r.square_order_id) {
         const current = await verifyOpenPlayPayment(db, r);
         if (current.payment_status === 'paid')

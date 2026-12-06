@@ -6,6 +6,7 @@ import OperatorDashboard from '@/components/staff/OperatorDashboard';
 import TeachingPage from '@/app/teaching/page';
 import { createBrowserSupabaseClient } from '@/lib/supabase/browser';
 import CrowdLevelCard from '@/components/crowd/CrowdLevelCard';
+import UpcomingOpenPlayVisits from '@/components/soft-opening/UpcomingOpenPlayVisits';
 import BookingNextSteps from '@/components/landing/BookingNextSteps';
 import FoundingMembershipSummary from '@/components/membership/FoundingMembershipSummary';
 import {
@@ -279,6 +280,7 @@ export default function AppHome() {
 
       {!canUseOwnerDashboard && userId && <BookingNextSteps userId={userId} />}
       {!canUseOwnerDashboard && userId && <FoundingMembershipSummary />}
+      {!canUseOwnerDashboard && userId && <UpcomingOpenPlayVisits />}
 
 
       {!canUseOwnerDashboard && (

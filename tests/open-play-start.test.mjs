@@ -11,7 +11,7 @@ test('customer and operator calendars both exclude all windows before November 1
  const lib=load('src/lib/open-play-reservations.ts');
  assert.equal(lib.SOFT_OPENING_START_DATE,'2026-11-11');
  for(const operator of [false,true]){
-  const filters=[];const admin={from(table){const q={select(){return q},eq(){return q},neq(){return q},lt(){return q},order(){return q},gte(key,value){filters.push([table,key,value]);return q},then(resolve){resolve({data:[],error:null})}};return q;}};
+  const filters=[];const admin={from(table){const q={select(){return q},eq(){return q},neq(){return q},lt(){return q},order(){return q},async maybeSingle(){return {data:{email:'parent@example.test'},error:null}},gte(key,value){filters.push([table,key,value]);return q},then(resolve){resolve({data:[],error:null})}};return q;}};
   const api=load(operator?'src/app/api/admin/open-play-reservations/route.ts':'src/app/api/open-play-reservations/route.ts',{
    '@/lib/reservation-admission-status':{getReservationAdmissionStatuses:async()=>new Map()},'@/lib/square-client':{squareEnvironment:()=> 'production'},
    '@/lib/private-party-open-play': { readPrivatePartyDays: async () => [], overlapsPrivateParty: () => false, privatePartyClosingToConfirm: () => null },

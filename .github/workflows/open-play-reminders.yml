@@ -1,0 +1,43 @@
+name: Open Play reservation reminders
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview due reminder counts without sending
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: open-play-reminders-production
+  cancel-in-progress: false
+jobs:
+  remind:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Trigger protected reservation reminders
+        env:
+          TRIGGER_TOKEN: ${{ secrets.OPEN_PLAY_REMINDER_TRIGGER_TOKEN }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          token = os.environ.get('TRIGGER_TOKEN', '')
+          if not token:
+              raise SystemExit('Reminder trigger credential is not configured.')
+          request = urllib.request.Request('https://www.thelittlewanderers.com/api/open-play-reminders', data=json.dumps({'dry_run': os.environ['DRY_RUN'] == 'true'}).encode(), headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'}, method='POST')
+          try:
+              with urllib.request.urlopen(request, timeout=90) as response:
+                  result = json.load(response)
+          except urllib.error.HTTPError as error:
+              raise SystemExit('Reservation reminder job returned HTTP ' + str(error.code))
+          allowed = ['ok', 'dry_run', 'checked_at', 'eligible', 'sent', 'already_sent', 'in_progress', 'review', 'skipped', 'failures', 'pending']
+          print(json.dumps({key: result.get(key) for key in allowed}, indent=2))
+          if result.get('review'):
+              print('::warning::Some reminder attempts require provider review and were not resubmitted.')
+          if not result.get('ok') or result.get('failures') or result.get('pending'):
+              raise SystemExit(2)
+          PY
