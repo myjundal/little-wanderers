@@ -263,9 +263,9 @@ test('a settled online reservation suppresses a stale due check-in and blocks a 
  await assert.rejects(mod.load('src/lib/square-admission-pos.ts').startAdmissionPos(admin,[checkin,sibling],ids.user),/already prepaid/);
  assert.equal((await db.query('select count(*)::int n from admission_pos_sales')).rows[0].n,0);
 });
-test('Square POS charges $10 for a baby alone and preserves a completed receipt',async t=>{
+test('Square POS charges $10 from seven months and preserves a completed receipt',async t=>{
  const {db,admin}=await database(t);await db.query('delete from checkins where id=$1',[sibling]);
- const birthday=new Date();birthday.setUTCMonth(birthday.getUTCMonth()-6);
+ const birthday=new Date();birthday.setUTCMonth(birthday.getUTCMonth()-7);
  await db.query('update people set birthdate=$1 where id=$2',[birthday.toISOString().slice(0,10),ids.person]);
  const m=modules();const launch=await m.load('src/lib/square-admission-pos.ts').startAdmissionPos(admin,[checkin],ids.user);
  assert.equal(JSON.parse(new URL(launch.url).searchParams.get('data')).amount_money.amount,1000);

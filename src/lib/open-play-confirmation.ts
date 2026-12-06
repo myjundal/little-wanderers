@@ -41,7 +41,7 @@ export function renderOpenPlayConfirmation(input: OpenPlayConfirmation) {
     : input.paymentStatus === 'review' ? 'Payment under review — please contact us before paying again'
     : 'Payment pending — view your reservation for payment options';
   const siteUrl = (process.env.NEXT_PUBLIC_SITE_URL || 'https://www.thelittlewanderers.com').replace(/\/$/, '');
-  const manageUrl = `${siteUrl}/landing/soft-opening`;
+  const manageUrl = `${siteUrl}/landing?manage=${encodeURIComponent(input.reservationId)}#open-play-visits`;
   const waiverUrl = `${siteUrl}/landing/waiver?reservation=${encodeURIComponent(input.reservationId)}`;
   const name = input.guardianName?.trim() || 'Little Wanderers family';
   const rows: Array<[string, string]> = [
@@ -65,7 +65,8 @@ export function renderOpenPlayConfirmation(input: OpenPlayConfirmation) {
       ${!closing && isLastOpenPlayArrival({ starts_at: input.startTime, ends_at: input.endTime }) ? '<p><strong>Your arrival window is 4–5 PM. We close at 6 PM. Please finish your visit by then.</strong></p>' : ''}
       ${closing ? `<p><strong>Open Play ends at ${escapeHtml(timeFormat.format(closing))} on this date for a private party. Please finish your visit by then.</strong></p>` : ''}
       <p>Please complete your family’s waiver before your visit.</p>
-      <p><a href="${escapeHtml(waiverUrl)}" style="color:#5f3da4;font-weight:700;">Complete your waiver</a> &nbsp;·&nbsp; <a href="${escapeHtml(manageUrl)}" style="color:#5f3da4;font-weight:700;">View your reservation</a></p>
+      <p>Plans changed? No worries — you can change your date and arrival window from your dashboard. Any online payment stays with your reservation.</p>
+      <p><a href="${escapeHtml(waiverUrl)}" style="color:#5f3da4;font-weight:700;">Complete your waiver</a> &nbsp;·&nbsp; <a href="${escapeHtml(manageUrl)}" style="color:#5f3da4;font-weight:700;">Change your reservation</a></p>
       <p style="font-size:13px;color:#6d6480;">Payment status above reflects the time this confirmation was prepared. Check your reservation for current payment details. This confirmation is not a payment receipt.</p>
       <p style="margin-bottom:0;font-size:14px;">See you soon!<br />Little Wanderers<br /><a href="mailto:hello@thelittlewanderers.com" style="color:#5f3da4;">hello@thelittlewanderers.com</a></p>
     </main></body></html>`;
@@ -85,11 +86,11 @@ export async function sendOpenPlayConfirmation(input: OpenPlayConfirmation) {
 /** Re-read the booking at delivery time so cancelled or past visits are skipped. */
 export async function loadOpenPlayConfirmation(admin: SupabaseClient, reservationId: string, now = new Date()) {
   const result = await admin.from('open_play_reservations')
-    .select('id,household_id,created_by_user_id,contact_email,child_ids,child_count,adult_count,amount_cents,payment_status,payment_choice,status,slot:open_play_reservation_slots(starts_at,ends_at),household:households(name,email)')
+    .select('id,household_id,created_by_user_id,contact_email,child_ids,child_count,adult_count,amount_cents,payment_status,payment_choice,payment_environment,status,slot:open_play_reservation_slots(starts_at,ends_at),household:households(name,email)')
     .eq('id', reservationId).eq('status', 'reserved').maybeSingle();
   if (result.error) throw new Error('Unable to read reservation confirmation details.');
   const row = result.data;
-  if (!row || row.status !== 'reserved') return null;
+  if (!row || row.status !== 'reserved' || row.payment_environment === 'sandbox') return null;
   const slot = Array.isArray(row.slot) ? row.slot[0] : row.slot;
   const household = Array.isArray(row.household) ? row.household[0] : row.household;
   if (!slot || Date.parse(slot.starts_at) <= now.getTime()) return null;

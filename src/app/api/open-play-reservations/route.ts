@@ -41,6 +41,7 @@ type ReservationPayload = {
   children?: SoftOpeningPersonInput[];
   payment_choice?: string;
   private_closing_confirmed_at?: string;
+  contact_email?: string;
 };
 
 
@@ -147,7 +148,9 @@ export async function GET(req: Request) {
 
     const family = await readSoftOpeningFamily(context.admin, context.householdId);
     for (let index = 0; index < reservations.length; index++) reservations[index] = await refreshOpenPlayQuote(context.admin, reservations[index], family);
-    return NextResponse.json({ ok: true, allowed: true, access: context.access, slots, reservations, family, private_party_days: privatePartyDays }, { headers: NO_STORE_HEADERS });
+    const contact = await context.admin.from('households').select('email').eq('id', context.householdId).maybeSingle();
+    if (contact.error) throw new Error('Unable to read reservation contact.');
+    return NextResponse.json({ ok: true, allowed: true, access: context.access, slots, reservations, family, contact_email: context.user.email || contact.data?.email || '', private_party_days: privatePartyDays }, { headers: NO_STORE_HEADERS });
   } catch (e: unknown) {
     const rawMessage = e instanceof Error ? e.message : 'unknown error';
     const status = isMissingOpenPlayReservationTable(rawMessage) ? 503 : 500;
@@ -162,6 +165,8 @@ export async function POST(req: Request) {
 
     const body = (await req.json().catch(() => null)) as ReservationPayload | null;
     const slotId = String(body?.slot_id ?? '');
+    const contactEmail = typeof body?.contact_email === 'string' ? body.contact_email.trim().toLowerCase() : '';
+    if (contactEmail && (contactEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail))) return NextResponse.json({ ok: false, error: 'Enter a valid reservation email.' }, { status: 400, headers: NO_STORE_HEADERS });
     if (!isUuid(slotId)) {
       return NextResponse.json({ ok: false, error: 'Choose an Open Play visit time.' }, { status: 400, headers: NO_STORE_HEADERS });
     }
@@ -250,7 +255,7 @@ export async function POST(req: Request) {
         slot_id: slotId,
         household_id: context.householdId,
         created_by_user_id: context.user.id,
-        contact_email: context.user.email ?? null,
+        contact_email: contactEmail || context.user.email || null,
         child_count: childCount,
         child_ids: family.childIds,
         amount_cents: amount,

@@ -64,6 +64,7 @@ test('all upcoming visits remain visible alongside the booking form, with indepe
   const state=[data,false,'','','2026-11-19',slotId,'Parent','Family',[{id:'child',name:'Child',selected:true}],'1','counter','',false];
   let i=0; const requests=[];
   const Component = loadModule('src/components/soft-opening/SoftOpeningReservation.tsx', {
+    '@/lib/open-play-age-pricing': loadModule('src/lib/open-play-age-pricing.ts'),
     '@/lib/private-party-open-play': loadModule('src/lib/private-party-open-play.ts', { '@/lib/party-config': loadModule('src/lib/party-config.ts') }),
     react:{...React,useEffect(){},useCallback:fn=>fn,useState:initial=>{const index=i++;return [state[index]??initial,next=>{state[index]=typeof next==='function'?next(state[index]):next;}];}},
     '@/components/waivers/BookingWaiverNextStep': () => null, 'next/link':'a','next/image':'img','./soft-opening.module.css':{},'@/lib/open-play-reservations':policy,
