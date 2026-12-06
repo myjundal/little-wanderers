@@ -31,7 +31,7 @@ test('customer confirmation includes readable Eastern weekday, arrival window, n
   assert.match(mail.subject, /Wednesday, November 11, 2026/);
   for (const value of ['9:00 AM–10:00 AM (Eastern Time)', 'Parent &lt;Family&gt;', 'Sam &lt;Family&gt;', '1 child · 2 adults', '$16.00', 'Payment pending', 'ARRIVAL WINDOW · UNLIMITED STAY until closing.', 'not a payment receipt']) assert.ok(mail.html.includes(value), value);
   assert.match(mail.html, /https:\/\/www.thelittlewanderers.com\/landing\/waiver\?reservation=visit-id/);
-  assert.match(mail.html, /https:\/\/www.thelittlewanderers.com\/landing\/soft-opening/);
+  assert.match(mail.html, /https:\/\/www.thelittlewanderers.com\/landing\?manage=visit-id#open-play-visits/);
   assert.doesNotMatch(mail.html, /Parent <Family>|Sam <Family>|\/staff\//);
   assert.equal(Object.hasOwn(mail, 'cc'), false);
 });
