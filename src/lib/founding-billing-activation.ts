@@ -3,6 +3,11 @@ import { addMonths, easternDate, foundingMonthlyCents, acceptedFoundingTerms, ty
 import { squareEnvironment, squareRequest, squareConfig, squareCustomerMatches } from '@/lib/square-client';
 import { createHash } from 'node:crypto';
 
+export function approvedFoundingVisitEventId(enrollmentId: string) {
+  const digest = createHash('sha256').update(`owner-approved-founding-visit-v1:${enrollmentId}`).digest('hex');
+  return `${digest.slice(0,8)}-${digest.slice(8,12)}-5${digest.slice(13,16)}-8${digest.slice(17,20)}-${digest.slice(20,32)}`;
+}
+
 /** app_metadata is written only by the auth administrator, never by a customer. */
 export function ownerFoundingBillingEnabled(user?: { app_metadata?: Record<string, unknown> } | null) {
   if (squareEnvironment() === 'production' && process.env.VERCEL_ENV === 'preview') return false;
@@ -13,15 +18,38 @@ export function ownerFoundingBillingEnabled(user?: { app_metadata?: Record<strin
 export async function foundingFirstVisit(admin: SupabaseClient, enrollment: FoundingEnrollment, now = new Date()) {
   if (!enrollment.child_ids?.length || !enrollment.consent_at) return null;
   const consentDate = easternDate(new Date(enrollment.consent_at));
-  const [visits, aliases] = await Promise.all([
+  const [visits, aliases, approval] = await Promise.all([
     admin.from('checkins').select('person_id,household_id,checked_in_at,source,square_environment').in('person_id', enrollment.child_ids).gte('checked_in_at', `${consentDate}T00:00:00Z`).lte('checked_in_at', now.toISOString()).order('checked_in_at').limit(1000),
     admin.from('staff_family_search_aliases').select('alias_household_id,canonical_household_id'),
+    admin.from('membership_events').select('household_id,action,notes,created_by_user_id,created_by_role').eq('id', approvedFoundingVisitEventId(enrollment.id)).maybeSingle(),
   ]);
-  if (visits.error || aliases.error || (visits.data?.length ?? 0) >= 1000) throw Error('Unable to verify the first membership visit.');
+  if (visits.error || aliases.error || approval.error || (visits.data?.length ?? 0) >= 1000) throw Error('Unable to verify the first membership visit.');
   const roots = new Map<string, string>((aliases.data ?? []).map(a => [a.alias_household_id, a.canonical_household_id]));
   const root = (id: string) => { const seen = new Set<string>(); while (roots.has(id) && !seen.has(id)) { seen.add(id); id = roots.get(id)!; } return id; };
-  const visit = (visits.data ?? []).find(v => enrollment.child_ids.includes(v.person_id) && (!v.household_id || root(v.household_id) === root(enrollment.household_id)) && ['staff_manual', 'manual', 'qr', 'staff'].includes(v.source) && (v.square_environment == null || v.square_environment === enrollment.environment) && easternDate(new Date(v.checked_in_at)) >= consentDate);
-  return visit ? easternDate(new Date(visit.checked_in_at)) : null;
+  const eligible = (v: { person_id: string; household_id: string | null; source: string; square_environment: string | null }) => enrollment.child_ids.includes(v.person_id) && (!v.household_id || root(v.household_id) === root(enrollment.household_id)) && ['staff_manual', 'manual', 'qr', 'staff'].includes(v.source) && (v.square_environment == null || v.square_environment === enrollment.environment);
+  const visit = (visits.data ?? []).find(v => eligible(v) && easternDate(new Date(v.checked_in_at)) >= consentDate);
+  const dates = visit ? [easternDate(new Date(visit.checked_in_at))] : [];
+  // A separately reviewed prior visit may qualify without rewriting consent or
+  // attendance. This exception never starts a payment or changes its start date.
+  if (approval.data) {
+    const event = approval.data;
+    let proof;
+    try { proof = JSON.parse(event.notes); } catch { throw Error('The approved first visit needs owner review.'); }
+    if (event.action !== 'founding_first_visit_authorization' || event.created_by_role !== 'owner'
+      || event.created_by_user_id !== '5054a175-2ba6-4023-a289-a9b0635ccc5f'
+      || event.household_id !== enrollment.household_id || proof?.version !== 1
+      || proof.enrollment_id !== enrollment.id || proof.environment !== enrollment.environment
+      || proof.household_id !== enrollment.household_id || proof.consent_at !== enrollment.consent_at
+      || typeof proof.checkin_id !== 'string' || typeof proof.checked_in_at !== 'string'
+      || !Number.isFinite(Date.parse(proof.checked_in_at)) || typeof proof.reason !== 'string' || proof.reason.trim().length < 10) {
+      throw Error('The approved first visit needs owner review.');
+    }
+    const actual = await admin.from('checkins').select('person_id,household_id,checked_in_at,source,square_environment').eq('id', proof.checkin_id).lte('checked_in_at', now.toISOString()).maybeSingle();
+    if (actual.error) throw Error('Unable to verify the approved first visit.');
+    if (!actual.data || !eligible(actual.data) || Date.parse(actual.data.checked_in_at) !== Date.parse(proof.checked_in_at)) throw Error('The approved first visit no longer matches an enrolled child’s attendance.');
+    dates.push(easternDate(new Date(actual.data.checked_in_at)));
+  }
+  return dates.sort()[0] ?? null;
 }
 
 export async function foundingBillingDetails(admin: SupabaseClient, enrollment: FoundingEnrollment, now = new Date()) {
