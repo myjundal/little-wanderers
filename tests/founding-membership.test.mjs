@@ -574,6 +574,46 @@ test('first-visit review excludes reservations, sandbox arrivals, and visits bef
   assert.equal(await lib.foundingFirstVisit(admin,row),today);
 });
 
+test('an explicit owner approval recognizes existing prior attendance without backdating consent or billing', async t => {
+  const { db,admin }=await database(t);await prepare(admin);
+  await db.query("update founding_memberships set status='pending',square_customer_id='customer',square_card_id='card'");
+  const enrollment=(await db.query('select to_jsonb(f) value from founding_memberships f')).rows[0].value;
+  const lib=modules().load('src/lib/founding-billing-activation.ts');
+  const now=new Date(Date.parse(enrollment.consent_at)+86400000);
+  const timestamp=new Date(Date.parse(enrollment.consent_at)-10*86400000).toISOString();
+  const visit=(await db.query("insert into checkins(person_id,household_id,source,square_environment,checked_in_at) values($1,$2,'staff_manual','sandbox',$3) returning *",[childId,ids.household,timestamp])).rows[0];
+  assert.equal(await lib.foundingFirstVisit(admin,enrollment,now),null);
+  const proof={version:1,enrollment_id:enrollment.id,household_id:ids.household,environment:'sandbox',consent_at:enrollment.consent_at,checkin_id:visit.id,checked_in_at:timestamp,reason:'Owner explicitly recognized the actual prior visit for membership activation.'};
+  const event={id:lib.approvedFoundingVisitEventId(enrollment.id),household_id:ids.household,action:'founding_first_visit_authorization',created_by_user_id:'5054a175-2ba6-4023-a289-a9b0635ccc5f',created_by_role:'owner',notes:JSON.stringify(proof)};
+  assert.equal((await admin.from('membership_events').insert(event)).error,null);
+  const first=modules().load('src/lib/founding-membership.ts').easternDate(new Date(timestamp));
+  assert.equal(await lib.foundingFirstVisit(admin,enrollment,now),first);
+  const review=await lib.foundingBillingDetails(admin,{...enrollment,square_customer_id:'customer',square_card_id:'card'},now);
+  assert.equal(review.error,null);assert.equal(review.first_visit_date,first);
+  assert.equal(review.start_date,modules().load('src/lib/founding-membership.ts').easternDate(now));
+  assert.equal(new Date((await db.query('select consent_at from founding_memberships')).rows[0].consent_at).getTime(),Date.parse(enrollment.consent_at));
+  assert.equal(new Date((await db.query('select checked_in_at from checkins')).rows[0].checked_in_at).getTime(),Date.parse(timestamp));
+  assert.equal((await db.query('select count(*)::int n from checkins')).rows[0].n,1);
+  assert.equal((await db.query('select status,square_subscription_id from founding_memberships')).rows[0].status,'pending');
+
+  for(const patch of [{created_by_user_id:ids.user},{created_by_role:'staff'},{household_id:ids.other},{action:'first_visit_refund_authorization'},{notes:'bad json'},...[
+    {version:2},{enrollment_id:ids.other},{household_id:ids.other},{environment:'production'},
+    {consent_at:timestamp},{checkin_id:ids.other},{checked_in_at:now.toISOString()},{reason:''},
+  ].map(p=>({notes:JSON.stringify({...proof,...p})}))]) {
+    await admin.from('membership_events').update({...event,...patch}).eq('id',event.id);
+    await assert.rejects(lib.foundingFirstVisit(admin,enrollment,now),/approved first visit/i);
+  }
+  await admin.from('membership_events').update(event).eq('id',event.id);
+  for(const patch of [{person_id:ids.other},{household_id:ids.other},{source:'reservation'},{square_environment:'production'},{checked_in_at:new Date(now.getTime()+86400000).toISOString()}]) {
+    await admin.from('checkins').update(patch).eq('id',visit.id);
+    await assert.rejects(lib.foundingFirstVisit(admin,enrollment,now),/approved first visit/i);
+    await admin.from('checkins').update({person_id:childId,household_id:ids.household,source:'staff_manual',square_environment:'sandbox',checked_in_at:timestamp}).eq('id',visit.id);
+  }
+  // A later normal visit must not erase the explicitly recognized first visit.
+  await db.query("insert into checkins(person_id,household_id,source,square_environment,checked_in_at) values($1,$2,'qr','sandbox',$3)",[childId,ids.household,now.toISOString()]);
+  assert.equal(await lib.foundingFirstVisit(admin,enrollment,now),first);
+});
+
 test('owner POST rejects stale amount and missing capability before any activation', async () => {
   let calls=0;let permitted=true;
   const row={id:ids.household,status:'pending'};
