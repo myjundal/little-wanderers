@@ -47,7 +47,7 @@ test('calendar labels distinguish cancelled duplicates from active parties and r
   assert.deepEqual(Array.from(november.slice(0, 3)), ['2026-10-30', '2026-10-31', '2026-11-01']);
 });
 
- test('owner calendar renders only weekend dates, keeps both party pill types visible and selects the exact booking', () => {
+ test('owner calendar includes booked weekdays, keeps both party pill types visible and selects the exact booking', () => {
   const selected = [], dates = [];
   const styles = { pill: 'party-pill', privatePill: 'private-pill' };
   const react = { ...React, useState: initial => [typeof initial === 'function' ? initial() : initial, () => {}] };
@@ -67,9 +67,10 @@ test('calendar labels distinguish cancelled duplicates from active parties and r
     nodes.push(node); visit(node.props.children);
   }; visit(tree);
   const dayNodes = nodes.filter(n => n.props['data-party-date']);
-  assert.ok(dayNodes.every(n => [5,6,0].includes(new Date(n.props['data-party-date']).getUTCDay())));
+  assert.ok(dayNodes.some(n => n.props['data-party-date'] === '2027-01-25'));
+  assert.equal(dayNodes.filter(n => ![5,6,0].includes(new Date(n.props['data-party-date']).getUTCDay())).length, 1);
   const pills = nodes.filter(n => n.props['data-party-id']);
-  assert.deepEqual(pills.map(n => n.props['data-party-id']), ['regular', 'private', 'request']);
+  assert.deepEqual(pills.map(n => n.props['data-party-id']), ['regular', 'private', 'request', 'weekday']);
   assert.equal(pills[0].props.className.trim(), 'party-pill');
   assert.match(pills[1].props.className, /private-pill/);
   assert.match(pills[1].props['aria-label'], /3:00 PM.*Private child.*Private/);
@@ -78,8 +79,27 @@ test('calendar labels distinguish cancelled duplicates from active parties and r
   nodes.find(n => n.props['aria-label']?.startsWith('Sunday, January 24')).props.onClick();
   assert.deepEqual(dates, ['2027-01-24']);
   const html = renderToStaticMarkup(tree);
-  assert.match(html, /Friday through Sunday/); assert.doesNotMatch(html, /data-party-id="weekday"/);
+  assert.match(html, /Friday through Sunday/); assert.match(html, /Weekday party bookings/); assert.match(html, /data-party-id="weekday"/);
+  pills[3].props.onClick(); assert.deepEqual(selected.at(-1), ['weekday', '2027-01-25']);
   const containsButton = node => Array.isArray(node) ? node.some(containsButton)
     : React.isValidElement(node) && (node.type === 'button' || containsButton(node.props.children));
   for (const button of nodes.filter(n => n.type === 'button')) assert.equal(containsButton(button.props.children), false);
+});
+
+
+test('MLK Day booking appears on its Eastern date and does not add unbooked weekdays', () => {
+  const Calendar = loadModule('src/components/staff/PartyBookingCalendar.tsx', {
+    react: React, '@/lib/party-config': config, '@/lib/party-calendar': calendar, './party-booking-calendar.module.css': {},
+  }, { React }).default;
+  const html = renderToStaticMarkup(React.createElement(Calendar, { date: '2027-01-18', onDateChange() {}, items: [
+    { id: 'holiday', start_time: '2027-01-18T20:00:00Z', end_time: '2027-01-18T23:00:00Z', is_private: false, status: 'confirmed', birthday_child_name: 'Holiday child', household_name: 'Holiday family' },
+    { id: 'late', start_time: '2027-01-19T01:00:00Z', end_time: '2027-01-19T02:00:00Z', is_private: false, status: 'confirmed', birthday_child_name: 'Late child', household_name: 'Late family' },
+    { id: 'other-month', start_time: '2027-02-01T20:00:00Z', end_time: '2027-02-01T23:00:00Z', is_private: false, status: 'confirmed', birthday_child_name: 'Other month', household_name: 'Other family' },
+  ] }));
+  assert.match(html, /Monday, January 18, 2027, 2 parties/);
+  assert.match(html, /3:00 PM.*Holiday child/);
+  assert.match(html, /data-party-id="holiday"/);
+  assert.match(html, /data-party-date="2027-01-18" data-selected="true"/);
+  assert.doesNotMatch(html, /data-party-date="2027-01-19"/);
+  assert.doesNotMatch(html, /data-party-id="other-month"/);
 });

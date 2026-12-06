@@ -24,3 +24,6 @@
 .cancelled { display: block; margin: 7px 3px 2px; font-size: 11px; color: #8a3f6b; }
 .selection { margin: 16px 0 0; line-height: 1.5; font-weight: 650; }
 @media (max-width: 600px) { .grid { gap: 4px; } .day { padding: 4px; border-radius: 9px; } .count { font-size: 10px; } .calendar .pill { padding: 6px; font-size: 11px; } .pillName { font-size: 10px; } }
+
+.weekdayBookings { margin-top: 20px; }
+.weekdayBookings h3 { margin: 0 0 10px; font-size: 18px; }
