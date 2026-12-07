@@ -77,3 +77,8 @@ test('daily report reads every Square sale including orderless cash; failed disc
   const result=await loader.getServiceDayRevenue(admin,date);assert.equal(result.net_cents,fail?0:1234);assert.equal(result.complete,!fail);assert.equal(result.issues.length,fail?1:0);
  }
 });
+
+
+test('Spanish and ballet class titles remain discoverable as class receipts',()=>{
+ for(const title of ['Juega en Español','Juega en Espanol','PreK+ Ballet'])assert.equal(squareSaleCategory(title),'class');
+});

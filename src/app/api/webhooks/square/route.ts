@@ -18,6 +18,7 @@ import { sendDueMembershipNotifications } from '@/lib/membership-notifications';
 import { verifyAdmissionPos, type PosSale } from '@/lib/square-admission-pos';
 import { squareRequest, type SquareOrder } from '@/lib/square-client';
 import { reconcileClassCheckout, type ClassCheckout } from '@/lib/class-checkout';
+import { verifyClassCounterPos } from '@/lib/class-counter-pos';
 import { notifyGiftCardOrder } from '@/lib/gift-card-notifications';
 
 const SUPA = () =>
@@ -79,12 +80,19 @@ export async function POST(req: NextRequest) {
   if (['payment.created', 'payment.updated'].includes(eventType) && posPayment?.status === 'COMPLETED' && posPayment.order_id) {
     try {
       let reference = typeof posPayment.note === 'string' ? posPayment.note : '';
-      if (!reference.startsWith('LW admission ')) {
+      if (!reference.startsWith('LW admission ') && !reference.startsWith('LW class ')) {
         const { order } = await squareRequest<{ order: SquareOrder }>(`/v2/orders/${encodeURIComponent(posPayment.order_id)}`);
         if (order.id !== posPayment.order_id) throw new Error('Payment order mismatch');
         await notifyGiftCardOrder(supa, order);
         if (isPosMembershipOrder(order)) { await syncPosMembership(supa, order.id); return new Response('Membership payment verified', { status: 200 }); }
-        reference = order.line_items?.find(item => item.note?.startsWith('LW admission '))?.note ?? '';
+        reference = order.line_items?.find(item => item.note?.startsWith('LW admission ') || item.note?.startsWith('LW class '))?.note ?? '';
+      }
+      const classMatch = /^LW class ([0-9a-f-]{36})$/i.exec(reference);
+      if (classMatch) {
+        const sale = await supa.from('square_checkout_attempts').select('*').eq('id',classMatch[1]).eq('kind','class').eq('environment',squareEnvironment()).maybeSingle();
+        if (sale.error || !sale.data?.payload?.counter_pos) throw new Error('Class counter payment not found');
+        await verifyClassCounterPos(supa,sale.data as ClassCheckout,posPayment.order_id);
+        return new Response('Class counter payment verified',{status:200});
       }
       const match = /^LW admission ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(reference);
       if (match) {

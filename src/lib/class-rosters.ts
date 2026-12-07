@@ -9,6 +9,29 @@ export type RosterRegistration = {
   paymentChoice?: string | null;
 };
 
+// Keep operational attendance intent separate from paid seat/capacity status.
+export function classRosterPaymentChoice(status: string, customerNote?: string | null) {
+  if (status === 'scheduled' || status === 'attended') return 'paid';
+  if (status === 'preregistered' && /Payment choice: Pay (?:at (?:the )?counter|on arrival)\./i.test(customerNote ?? '')) return 'arrival';
+  return null;
+}
+
+export function classRosterPaymentLabel(reg: Pick<RosterRegistration, 'status' | 'paymentChoice'>) {
+  if (reg.status === 'scheduled' || reg.status === 'attended') return 'Paid';
+  if (reg.status === 'preregistered' && ['arrival', 'counter'].includes(reg.paymentChoice ?? '')) return 'Pay at counter';
+  return null;
+}
+
+export function confirmedClassRegistrations(registrations: RosterRegistration[]) {
+  const children = new Map<string, RosterRegistration>();
+  for (const reg of registrations) {
+    if (!classRosterPaymentLabel(reg)) continue;
+    const key = reg.personId || reg.id;
+    if (classRosterPaymentLabel(children.get(key) ?? { status: '' }) !== 'Paid') children.set(key, reg);
+  }
+  return [...children.values()].sort((a,b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+}
+
 export type RosterSession = {
   id: string;
   title: string;

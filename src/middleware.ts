@@ -7,7 +7,9 @@ export async function middleware(request: NextRequest) {
   // Staff APIs still require the original authenticated operator.
   if (request.nextUrl.pathname === '/staff/checkin' && request.nextUrl.searchParams.has('data')) {
     const destination = request.nextUrl.clone();
-    destination.pathname = '/square-pos-return';
+    let classPayment = false;
+    try { classPayment = JSON.parse(request.nextUrl.searchParams.get('data') ?? 'null')?.state?.startsWith('class.') === true; } catch {}
+    destination.pathname = classPayment ? '/class-pos-return' : '/square-pos-return';
     const response = NextResponse.rewrite(destination);
     response.headers.set('Cache-Control', 'private, no-store');
     response.headers.set('Referrer-Policy', 'no-referrer');
