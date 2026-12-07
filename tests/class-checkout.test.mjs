@@ -22,6 +22,7 @@ async function fixture(t, overrides={}) {
    if(!orders.has(orderId))orders.set(orderId,{id:orderId,location_id:'test-location',reference_id:id,state:'OPEN',total_money:{currency:'USD',amount:body.order.line_items.reduce((sum,line)=>sum+line.base_price_money.amount*Number(line.quantity),0)}});
    return Response.json({payment_link:{id:'link-'+id,order_id:orderId,url:'https://sandbox.square.link/u/'+id}});
   }
+  if(path==='/v2/orders/batch-retrieve')return Response.json({orders:overrides.batchOmitOrders?[]:body.order_ids.map(id=>orders.get(id)).filter(Boolean)});
   if(path.startsWith('/v2/orders/'))return Response.json({order:orders.get(path.split('/').at(-1))});
   if(path==='/v2/payments')return Response.json({payments:[...payments.values()]});
   if(path.startsWith('/v2/payments/'))return Response.json({payment:payments.get(path.split('/').at(-1))});
@@ -223,8 +224,8 @@ test('Jamie drop-in charges one $30 date and preserves the $150 full-series clas
 });
 
 
-async function counterFixture(t) {
- const h=await fixture(t);
+async function counterFixture(t,overrides={}) {
+ const h=await fixture(t,overrides);
  await h.db.exec("alter table classes add column end_time timestamptz; update classes set end_time=start_time+interval '45 minutes'");
  const registration=crypto.randomUUID();
  await h.db.query("insert into class_registrations(id,class_id,person_id,household_id,child_id,status,customer_note) values($1,$2,$3,$4,$3,'preregistered','Payment choice: Pay at counter.')",[registration,h.sessions[0],h.child,h.family]);
@@ -325,4 +326,35 @@ test('a prepared counter mode with no issued launch can be safely closed without
  await h.admin.rpc('freeze_square_checkout_request',{p_id:prepared.id,p_request:{checkout_mode:'counter_pos'}});
  assert.equal((await h.flow.closeClassCheckout(h.admin,await h.read())).status,'cancelled');
  assert.equal(h.requests.length,0);
+});
+
+
+test('class counter launch uses the existing server-side application ID before a legacy public ID',async t=>{
+ const h=await counterFixture(t);h.runtime.env.SQUARE_APPLICATION_ID='existing-server-app';
+ const launched=await h.launch();assert.equal(JSON.parse(new URL(launched.url).searchParams.get('data')).client_id,'existing-server-app');
+ const p=await counterFixture(t);p.runtime.env.SQUARE_APPLICATION_ID='server-only-app';delete p.runtime.env.NEXT_PUBLIC_SQUARE_APPLICATION_ID;
+ assert.equal(JSON.parse(new URL((await p.launch()).url).searchParams.get('data')).client_id,'server-only-app');
+});
+test('interrupted class payment recovery finds the reference saved only on an order line',async t=>{
+ const h=await counterFixture(t);await h.launch();const attempt=await h.read(),receipt=h.addReceipt(attempt,{note:undefined});
+ h.orders.get(receipt.orderId).line_items=[{note:'LW class '+attempt.id}];
+ assert.equal((await h.pos.reconcileClassCounterPos(h.admin,attempt)).status,'completed');
+ assert.equal((await h.db.query('select status from class_registrations where id=$1',[h.registration])).rows[0].status,'scheduled');
+ assert.equal(h.requests.filter(row=>row.path==='/v2/orders/batch-retrieve').length,1);
+});
+test('reset settles completed order-line receipts and refuses a pending order-line payment',async t=>{
+ for(const status of ['COMPLETED','PENDING']) {
+  const h=await counterFixture(t);await h.launch();const initial=await h.read();
+  await h.admin.from('square_checkout_attempts').update({payload:{...initial.payload,counter_pos:{...initial.payload.counter_pos,launched_at:'2026-11-16T11:58:00Z'}}}).eq('id',initial.id);
+  const attempt=await h.read(),receipt=h.addReceipt(attempt,{note:undefined,status});h.orders.get(receipt.orderId).line_items=[{note:'LW class '+attempt.id}];
+  if(status==='COMPLETED')assert.equal((await h.pos.resetClassCounterPos(h.admin,attempt,h.user,true)).status,'completed');
+  else{await assert.rejects(h.pos.resetClassCounterPos(h.admin,attempt,h.user,true),/pending/);assert.equal((await h.read()).status,'open');}
+ }
+});
+test('incomplete order discovery blocks a reset rather than releasing a possible paid checkout',async t=>{
+ const h=await counterFixture(t,{batchOmitOrders:true});await h.launch();const initial=await h.read();
+ await h.admin.from('square_checkout_attempts').update({payload:{...initial.payload,counter_pos:{...initial.payload.counter_pos,launched_at:'2026-11-16T11:58:00Z'}}}).eq('id',initial.id);
+ const attempt=await h.read();h.addReceipt(attempt,{note:undefined});
+ await assert.rejects(h.pos.resetClassCounterPos(h.admin,attempt,h.user,true),/incomplete/);
+ assert.equal((await h.read()).status,'open');
 });

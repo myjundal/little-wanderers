@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { classCheckoutRequest, readClassCheckout, startClassCheckout, reconcileClassCheckout, verifyClassPaymentProof, type ClassCheckout } from '@/lib/class-checkout';
-import { squareConfig, squareRequest, squareSiteUrl } from '@/lib/square-client';
+import { squareConfig, squareRequest, squareSiteUrl, type SquareOrder } from '@/lib/square-client';
 import { createPosReturnState } from '@/lib/square-pos-return-token';
 import { classRosterPaymentChoice } from '@/lib/class-rosters';
 
@@ -13,7 +13,7 @@ export async function readClassCounterRegistration(db:SupabaseClient,classId:str
 }
 export async function startClassCounterPos(db:SupabaseClient,input:{classId:string;registrationId:string;userId:string;role:string}) {
   const cfg=squareConfig();
-  const appId=process.env.NEXT_PUBLIC_SQUARE_APPLICATION_ID;
+  const appId=process.env.SQUARE_APPLICATION_ID || process.env.NEXT_PUBLIC_SQUARE_APPLICATION_ID;
   if(!appId||(cfg.environment==='production'&&!appId.startsWith('sq0idp-')))throw Error('Square POS Application ID is not configured.');
   const reg=await readClassCounterRegistration(db,input.classId,input.registrationId);
   if(['scheduled','attended'].includes(reg.status))return {status:'paid',url:null};
@@ -66,13 +66,27 @@ export async function reconcileClassCounterPos(db:SupabaseClient,attempt:ClassCh
   if(attempt.order_id)return reconcileClassCheckout(db,attempt);
   let cursor:string|undefined;
   const orders=new Set<string>();
+  const orderCache=new Map<string,SquareOrder>();
   for(let page=0;page<20;page++) {
     const query=new URLSearchParams({location_id:squareConfig().locationId,begin_time:attempt.payload.counter_pos.launched_at,sort_order:'DESC',limit:'100'});
     if(cursor)query.set('cursor',cursor);
     const result=await squareRequest<{payments?:Array<{note?:string;order_id?:string;status?:string}>;cursor?:string}>(`/v2/payments?${query}`);
-    for(const payment of result.payments??[])if(payment.note===classPosNote(attempt.id)) {
+    const candidates=(result.payments??[]).filter(payment=>!['CANCELED','FAILED'].includes(payment.status??''));
+    const unknownOrderIds=[...new Set(candidates.filter(payment=>payment.note!==classPosNote(attempt.id)&&payment.order_id&&!orderCache.has(payment.order_id)).map(payment=>payment.order_id!))];
+    if(unknownOrderIds.length) {
+      const batch=await squareRequest<{orders?:SquareOrder[];errors?:unknown[]}>('/v2/orders/batch-retrieve','POST',{location_id:squareConfig().locationId,order_ids:unknownOrderIds});
+      if(batch.errors?.length)throw Error('Square order lookup is incomplete. Do not reset or charge again.');
+      for(const order of batch.orders??[]) {
+        if(!unknownOrderIds.includes(order.id)||order.location_id!==squareConfig().locationId)throw Error('Square order lookup needs review.');
+        orderCache.set(order.id,order);
+      }
+      if(unknownOrderIds.some(id=>!orderCache.has(id)))throw Error('Square order lookup is incomplete. Do not reset or charge again.');
+    }
+    for(const payment of candidates) {
+      const matches=payment.note===classPosNote(attempt.id)||Boolean(payment.order_id&&orderCache.get(payment.order_id)?.line_items?.some(line=>line.note===classPosNote(attempt.id)));
+      if(!matches)continue;
       if(payment.status==='COMPLETED'&&payment.order_id)orders.add(payment.order_id);
-      else if(!['CANCELED','FAILED'].includes(payment.status??''))throw Error('A Square payment is pending. Do not charge again.');
+      else throw Error('A Square payment is pending. Do not charge again.');
     }
     cursor=result.cursor;
     if(!cursor)break;
