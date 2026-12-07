@@ -48,6 +48,7 @@
 .dateChoice { display: flex; align-items: center; gap: 8px; border: 1px solid #d9c9e7; border-radius: 10px; padding: 10px 12px; cursor: pointer; font-size: 13px; background: #fff; }
 .dateChoice input { accent-color: #65449b; width: 17px; height: 17px; }
 .dateChoice small, .cart small { display: block; font-size: 11px; margin-top: 4px; color: #7c6d8d; }
+.dateChoice small.theme { color: #65449b; font-weight: 700; }
 .dateChosen { background: #f2eafa; border-color: #9570bd; }
 .dateChoice:has(input:disabled) { cursor: default; color: #9a8ca5; }
 .cart { margin-top: 22px; border-top: 1px solid #e1d4ed; padding-top: 18px; }

@@ -2,6 +2,7 @@ import type { CSSProperties } from 'react';
 
 import { CLASS_START_NOTE } from '@/lib/class-config';
 import PublicUpcomingClasses from '@/components/classes/PublicUpcomingClasses';
+import JanuarySeriesInterest from '@/components/classes/JanuarySeriesInterest';
 import PreRegistrationNotice from '@/components/classes/PreRegistrationNotice';
 import { getPublicClasses } from '@/lib/public-class-data';
 
@@ -36,7 +37,8 @@ export default async function ClassesPage() {
           Playful small-group programs for curious kids and families. Choose the classes and dates that work for your family, then pay once to confirm your seats. Registration is open to everyone. Spaces are limited.
         </p>
         <p style={{ color: '#6f628d', fontWeight: 700 }}>{CLASS_START_NOTE}</p>
-        <p style={{ color: '#6f628d', lineHeight: 1.7 }}>Regular drop-in classes need at least 2 confirmed children. If fewer than 2 are registered at 7:00 AM Eastern on class day, we’ll cancel and email registered families options to move to the following week or receive a refund. Ms. Jamie’s five-session series is separate.</p>
+        <JanuarySeriesInterest />
+        <p style={{ color: '#6f628d', lineHeight: 1.7 }}>Regular drop-in classes (excluding Ms. Jamie’s art class) need at least 2 confirmed children. If fewer than 2 are registered at 7:00 AM Eastern on class day, we’ll cancel and email registered families options to move to the following week or receive a refund. Ms. Jamie’s five-session series is separate.</p>
         <PreRegistrationNotice />
       </section>
       <PublicUpcomingClasses classes={classes} />

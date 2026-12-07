@@ -97,6 +97,7 @@ export async function classPageHarness({
     '@/components/classes/PreRegistrationNotice': function Notice() {},
     '@/components/classes/ClassSeriesPaymentChoice': function PaymentChoice() {},
     '@/components/classes/ClassDateBooking': function DateBooking() {},
+    '@/components/classes/JanuarySeriesInterest': function JanuaryInterest() {},
   }, {
     React: react,
     document: { getElementById: id => ({ scrollIntoView() {}, focus() { focused = id; } }) },

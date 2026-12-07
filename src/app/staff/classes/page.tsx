@@ -1,4 +1,5 @@
 import InstructorAssignments from '@/components/staff/InstructorAssignments';
+import JanuarySeriesAdmin from '@/components/classes/JanuarySeriesAdmin';
 import { getCurrentUserRole } from '@/lib/authz';
 import StaffDashboard from '@/components/staff/StaffDashboard';
 import StaffToolNav from '@/components/staff/StaffToolNav';
@@ -19,6 +20,7 @@ export default async function StaffClassesPage() {
         <StaffToolNav active="classes" />
       </div>
 
+      {role === 'owner' && <JanuarySeriesAdmin />}
       <StaffDashboard view="classes" canManageClasses={role === 'owner'} />
       {(role === 'owner') && <InstructorAssignments />}
     </main>
