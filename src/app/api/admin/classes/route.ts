@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { classRosterPaymentChoice } from '@/lib/class-rosters';
 import { revalidateTag } from 'next/cache';
 import { requireStaffContext, requireClassManagementContext } from '@/lib/authz';
 
@@ -159,7 +160,7 @@ async function loadClasses(admin: SupabaseClient) {
       person_name: `${person?.first_name ?? ''} ${person?.last_name ?? ''}`.trim() || 'Unknown',
       household_id: person?.household_id ?? null,
       registration_status: row.status,
-      payment_choice: row.status === 'preregistered' && row.customer_note?.includes('Payment choice: Pay on arrival.') ? 'arrival' : null,
+      payment_choice: classRosterPaymentChoice(row.status, row.customer_note),
       attendance_status: row.attendance_status ?? 'unknown',
       attendance_marked_at: row.attendance_marked_at ?? null,
       attendance_marked_by: row.attendance_marked_by ?? null,

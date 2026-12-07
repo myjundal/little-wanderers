@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { loadModule } from './helpers/class-preregistration-harness.mjs';
 
 function load(file, mocks) {
   const exports = {};
@@ -103,7 +104,7 @@ test('teaching endpoint scopes every class and roster query to assignments and e
     const query = { select() { return query; }, eq(key, value) { scopes.push([table, key, value]); return query; }, in(key, values) { scopes.push([table, key, Array.from(values)]); return query; }, order() { return query; }, then(resolve) { resolve({ data: rows[table], error: null }); } };
     return query;
   } };
-  const api = load('src/app/api/teaching/route.ts', { '@/lib/authz': { requireTeachingContext: async () => ({ ok: true, user: { id: 'teacher' }, admin }) } });
+  const api = load('src/app/api/teaching/route.ts', { '@/lib/class-rosters': loadModule('src/lib/class-rosters.ts'), '@/lib/authz': { requireTeachingContext: async () => ({ ok: true, user: { id: 'teacher' }, admin }) } });
   const response = await api.GET();
   assert.equal(response.status, 200);
   const result = await response.json();

@@ -113,13 +113,14 @@ function rosterHarness(props) {
 }
 
 test('rosters render collapsed count groups per date, with family links only for staff', () => {
-  const sessions = [session('first', [child('ava', 'Ava Kim'), child('milo', 'Milo Park', 'scheduled')])];
+  const sessions = [session('first', [{...child('ava', 'Ava Kim'),paymentChoice:'arrival'}, child('milo', 'Milo Park', 'scheduled'), child('hidden','Hidden Interest')])];
   const teaching = rosterHarness({ sessions, onRefresh() {}, onSessionSelect() {} });
   const markup = teaching.render();
   assert.match(markup, /Thursday, Nov 12, 2026/);
-  assert.match(markup, /<summary>Seat confirmed \(1\)<\/summary>/);
-  assert.match(markup, /<summary>Interested \(1\)<\/summary>/);
-  assert.equal(teaching.all(node => node.type === 'details').length, 2);
+  assert.match(markup, /<summary>Confirmed \(2\)<\/summary>/);
+  assert.doesNotMatch(markup, /Interested|Hidden Interest/);
+  assert.match(markup, /Paid/); assert.match(markup, /Pay at counter/);
+  assert.equal(teaching.all(node => node.type === 'details').length, 1);
   assert.ok(teaching.all(node => node.type === 'details').every(node => !node.props.open));
   assert.match(markup, /Ava Kim/);
   assert.doesNotMatch(markup, /View family|\/staff\/families/);
@@ -132,7 +133,7 @@ test('week navigation, date picker, search, refresh and session action operate o
   let refreshed = 0;
   let opened;
   const harness = rosterHarness({
-    sessions: [session('first', [child('ava', 'Ava Kim')]), session('second', [child('milo', 'Milo Park', 'scheduled')], { startTime: '2026-11-19T22:00:00Z' })],
+    sessions: [session('first', [child('ava', 'Ava Kim', 'scheduled')]), session('second', [child('milo', 'Milo Park', 'scheduled')], { startTime: '2026-11-19T22:00:00Z' })],
     onRefresh() { refreshed++; }, onSessionSelect(id) { opened = id; },
   });
   const click = label => harness.all(node => node.type === 'button' && node.props.children === label)[0].props.onClick();
@@ -153,4 +154,29 @@ test('week navigation, date picker, search, refresh and session action operate o
   assert.match(harness.render(), /No matching classes or children this week/);
   click('Refresh list');
   assert.equal(refreshed, 1);
+});
+
+test('operational roster hides general interest and prioritizes paid records over a counter choice', () => {
+  const regs = rosters.confirmedClassRegistrations([
+    { ...child('same','Same Child'),paymentChoice:'arrival' },
+    child('same','Same Child','scheduled'),
+    { ...child('counter','Counter Child'),paymentChoice:'counter' },
+    child('hidden','Hidden Child'),
+    { ...child('waitlist','Waiting Child','waitlist'),paymentChoice:'arrival' },
+    { ...child('cancelled','Cancelled Child','cancelled'),paymentChoice:'arrival' },
+  ]);
+  assert.deepEqual(Array.from(regs, row => [row.personId,rosters.classRosterPaymentLabel(row)]), [['counter','Pay at counter'],['same','Paid']]);
+  for (const note of ['Payment choice: Pay at counter.','Payment choice: Pay on arrival.','Payment choice: Pay at the counter.']) assert.equal(rosters.classRosterPaymentChoice('preregistered',note),'arrival');
+  assert.equal(rosters.classRosterPaymentChoice('scheduled','Payment choice: Pay at counter.'),'paid');
+  assert.equal(rosters.classRosterPaymentChoice('preregistered','I may be interested.'),null);
+  assert.equal(rosters.classRosterPaymentChoice('cancelled','Payment choice: Pay at counter.'),null);
+});
+
+test('searching hidden interest cannot reveal a row or an interested count', () => {
+  const view=rosterHarness({sessions:[session('art',[child('paid','Paid Child','scheduled'),child('hidden','Hidden Child')])],onRefresh(){}});
+  view.render();
+  view.all(node=>node.type==='input'&&node.props.type==='search')[0].props.onChange({target:{value:'Hidden'}});
+  const markup=view.render();
+  assert.match(markup,/No matching classes or children/);
+  assert.doesNotMatch(markup,/Hidden Child|Interested/);
 });

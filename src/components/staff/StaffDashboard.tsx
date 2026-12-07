@@ -14,8 +14,9 @@ import { PARTY_SCHEDULE_UPDATED_EVENT } from '@/lib/party-management';
 import StaffFamilyRegistration from '@/components/staff/StaffFamilyRegistration';
 import Link from 'next/link';
 import ClassCheckIn from '@/components/classes/ClassCheckIn';
+import ClassCounterPayment from '@/components/classes/ClassCounterPayment';
 import ClassPreRegistrationRosters, { ClassViewSwitcher } from '@/components/classes/ClassPreRegistrationRosters';
-import type { RosterSession } from '@/lib/class-rosters';
+import { classRosterPaymentLabel, type RosterSession } from '@/lib/class-rosters';
 import { groupPartyBookings, hasPartyCancellationRequest as hasCancellationRequest, isCompletedParty } from '@/lib/party-booking-groups';
 
 type OccupancyEvent = {
@@ -975,7 +976,7 @@ export default function StaffDashboard({ view = 'overview', canManageClasses = f
 
       {view === 'classes' && <>
         {canManageClasses && <ClassViewSwitcher value={classView} onChange={setClassView} />}
-        {!canManageClasses && <ClassCheckIn sessions={rosterSessions} onRefresh={load} allowManualRegistration />}
+        {!canManageClasses && <ClassCheckIn sessions={rosterSessions} onRefresh={load} allowManualRegistration canCollectPayment />}
         {canManageClasses && classView === 'rosters' && <ClassPreRegistrationRosters sessions={rosterSessions} onSessionSelect={canManageClasses ? openRosterSession : undefined} onRefresh={load} showFamilyLinks />}
       </>}
 
@@ -1269,18 +1270,18 @@ export default function StaffDashboard({ view = 'overview', canManageClasses = f
                 </div>
 
                 <div style={{ marginTop: 12, borderTop: '1px dashed #dfd1ef', paddingTop: 10 }}>
-                  <p style={{ margin: '0 0 8px', color: '#5f3da4', fontWeight: 700 }}>Registrants</p>
-                  {item.registrants.length === 0 ? (
-                    <p style={{ margin: 0, color: '#7a6d97' }}>No registrants yet.</p>
+                  <p style={{ margin: '0 0 8px', color: '#5f3da4', fontWeight: 700 }}>Confirmed</p>
+                  {!item.registrants.some(reg => classRosterPaymentLabel({ status: reg.registration_status, paymentChoice: reg.payment_choice })) ? (
+                    <p style={{ margin: 0, color: '#7a6d97' }}>No confirmed attendees yet.</p>
                   ) : (
                     <div style={{ display: 'grid', gap: 8 }}>
-                      {item.registrants.map((reg) => {
+                      {item.registrants.filter(reg => classRosterPaymentLabel({ status: reg.registration_status, paymentChoice: reg.payment_choice })).map((reg) => {
                         const key = `${item.id}:${reg.registration_id}`;
                         return (
                           <div key={reg.registration_id} style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 8, alignItems: 'center' }}>
                             <div>
                               <div style={{ fontWeight: 600, color: '#4f3f82' }}>{reg.person_name}</div>
-                              <div style={{ color: '#7a6d97', fontSize: 12 }}>Registration: {reg.registration_status}</div>
+                              <div style={{ color: '#7a6d97', fontSize: 12 }}>{classRosterPaymentLabel({ status: reg.registration_status, paymentChoice: reg.payment_choice }) === 'Pay at counter' ? <ClassCounterPayment classId={item.id} registrationId={reg.registration_id} onPaid={load} /> : 'Paid'}</div>
                             </div>
                             <select
                               value={reg.attendance_status}

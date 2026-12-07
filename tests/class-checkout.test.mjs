@@ -23,6 +23,7 @@ async function fixture(t, overrides={}) {
    return Response.json({payment_link:{id:'link-'+id,order_id:orderId,url:'https://sandbox.square.link/u/'+id}});
   }
   if(path.startsWith('/v2/orders/'))return Response.json({order:orders.get(path.split('/').at(-1))});
+  if(path==='/v2/payments')return Response.json({payments:[...payments.values()]});
   if(path.startsWith('/v2/payments/'))return Response.json({payment:payments.get(path.split('/').at(-1))});
   if(options.method==='DELETE'&&path.startsWith('/v2/online-checkout/payment-links/')) {
    if(overrides.deleteFails)return Response.json({errors:[{code:'INTERNAL_ERROR'}]},{status:500});
@@ -31,7 +32,7 @@ async function fixture(t, overrides={}) {
   }
   throw Error('Unexpected provider request '+path);
  };
- const runtime=loadSquareModules({fetch:provider, now:'2026-11-16T12:00:00Z'});
+ const runtime=loadSquareModules({fetch:provider,env:{NEXT_PUBLIC_SQUARE_APPLICATION_ID:'sandbox-app'}, now:'2026-11-16T12:00:00Z'});
  const flow=runtime.load('src/lib/class-checkout.ts');
  const request=flow.classCheckoutRequest({person_id:child,items:sessions.map(class_id=>({class_id}))});
  const start=()=>flow.startClassCheckout(admin,{householdId:family,userId:user,email:'fictional@example.invalid',request});
@@ -40,7 +41,7 @@ async function fixture(t, overrides={}) {
   order.tenders=[{payment_id:id}];order.net_amount_due_money={amount:0,currency:'USD'};
   payments.set(id,{id,order_id:order.id,location_id:'test-location',status:'COMPLETED',amount_money:{amount:attempt.expected_amount_cents,currency:'USD'},created_at:new Date().toISOString(),updated_at:new Date().toISOString(),...patch});
  };
- return {db,admin,user,family,child,sibling,sessions,flow,request,start,pay,requests,orders,payments};
+ return {db,admin,user,family,child,sibling,sessions,flow,request,start,pay,requests,orders,payments,runtime};
 }
 
 test('new families can buy multiple dates once; server pricing and selected child are retained across retries',async t=>{
@@ -219,4 +220,109 @@ test('Jamie drop-in charges one $30 date and preserves the $150 full-series clas
  assert.equal(paid.status,'completed');
  const rows=(await h.db.query('select * from class_registrations')).rows;
  assert.equal(rows.length,1);assert.equal(rows[0].class_id,h.sessions[0]);assert.equal(rows[0].status,'scheduled');
+});
+
+
+async function counterFixture(t) {
+ const h=await fixture(t);
+ await h.db.exec("alter table classes add column end_time timestamptz; update classes set end_time=start_time+interval '45 minutes'");
+ const registration=crypto.randomUUID();
+ await h.db.query("insert into class_registrations(id,class_id,person_id,household_id,child_id,status,customer_note) values($1,$2,$3,$4,$3,'preregistered','Payment choice: Pay at counter.')",[registration,h.sessions[0],h.child,h.family]);
+ const pos=h.runtime.load('src/lib/class-counter-pos.ts');
+ const launch=()=>pos.startClassCounterPos(h.admin,{classId:h.sessions[0],registrationId:registration,userId:h.user,role:'staff'});
+ const read=async()=>h.flow.readClassCheckout(h.admin,h.family);
+ const addReceipt=(attempt,patch={})=>{
+  const id='pos-payment-'+attempt.id,orderId='pos-order-'+attempt.id;
+  h.orders.set(orderId,{id:orderId,location_id:'test-location',state:'COMPLETED',total_money:{amount:attempt.expected_amount_cents,currency:'USD'},net_amount_due_money:{amount:0,currency:'USD'},tenders:[{payment_id:id}]});
+  h.payments.set(id,{id,order_id:orderId,location_id:'test-location',source_type:'CARD',status:'COMPLETED',note:'LW class '+attempt.id,amount_money:{amount:attempt.expected_amount_cents,currency:'USD'},created_at:new Date().toISOString(),updated_at:new Date().toISOString(),...patch});
+  return {id,orderId};
+ };
+ return {...h,pos,launch,read,registration,addReceipt};
+}
+test('counter class launch freezes price and one child/date, opens the iPad card reader, and never confirms unpaid interest',async t=>{
+ const h=await counterFixture(t),launch=await h.launch();
+ assert.match(launch.url,/^square-commerce-v1:/);
+ const data=JSON.parse(new URL(launch.url).searchParams.get('data'));
+ assert.deepEqual(data.amount_money,{amount:3000,currency_code:'USD'});
+ assert.deepEqual(data.options.supported_tender_types,['CREDIT_CARD']);
+ assert.equal(data.callback_url,'http://localhost:3000/staff/checkin');
+ assert.match(data.state,/^class\./);assert.equal(data.notes,'LW class '+launch.id);
+ const pending=await h.launch();assert.equal(pending.url,null);assert.equal(pending.id,launch.id);
+ assert.equal((await h.db.query('select status from class_registrations where id=$1',[h.registration])).rows[0].status,'preregistered');
+ assert.equal(h.requests.filter(row=>row.path.includes('payment-links')).length,0);
+ await assert.rejects(h.start(),/Square counter payment|existing checkout/);
+ await assert.rejects(h.flow.closeClassCheckout(h.admin,await h.read()),/Reconcile this Square counter/);
+});
+test('provider-verified class POS receipt preserves registration ID and promotes Paid exactly once',async t=>{
+ const h=await counterFixture(t);await h.launch();const attempt=await h.read(),receipt=h.addReceipt(attempt);
+ const settled=await h.pos.verifyClassCounterPos(h.admin,attempt,receipt.orderId);
+ assert.equal(settled.status,'completed');
+ assert.equal((await h.pos.verifyClassCounterPos(h.admin,settled,receipt.orderId)).status,'completed');
+ const rows=(await h.db.query('select id,status from class_registrations')).rows;
+ assert.deepEqual(rows,[{id:h.registration,status:'scheduled'}]);
+ assert.equal((await h.db.query('select count(*)::int n from square_payment_receipts')).rows[0].n,1);
+ assert.equal((await h.launch()).status,'paid');
+});
+test('class POS rejects unrelated, short, refunded, pending, foreign-location and non-card receipts before binding an order',async t=>{
+ for(const patch of [{note:'LW admission wrong'},{amount_money:{amount:1,currency:'USD'}},{refunded_money:{amount:1}},{status:'PENDING'},{location_id:'foreign'},{source_type:'CASH'}]){
+  const h=await counterFixture(t);await h.launch();const attempt=await h.read(),receipt=h.addReceipt(attempt,patch);
+  await assert.rejects(h.pos.verifyClassCounterPos(h.admin,attempt,receipt.orderId));
+  assert.equal((await h.read()).order_id,null);
+  assert.equal((await h.db.query('select status from class_registrations')).rows[0].status,'preregistered');
+ }
+});
+test('class POS receipt scan settles an interrupted browser and verified tips do not change class tuition',async t=>{
+ const h=await counterFixture(t);await h.launch();const attempt=await h.read(),receipt=h.addReceipt(attempt,{tip_money:{amount:500,currency:'USD'}});
+ const order=h.orders.get(receipt.orderId);order.total_money.amount+=500;order.total_tip_money={amount:500,currency:'USD'};
+ assert.equal((await h.pos.reconcileClassCounterPos(h.admin,attempt)).status,'completed');
+ assert.equal((await h.db.query('select amount_cents from square_payment_receipts')).rows[0].amount_cents,3000);
+});
+test('counter checkout cannot override another online family payment, and reset requires explicit confirmation and a server scan',async t=>{
+ const h=await counterFixture(t);await h.start();await assert.rejects(h.launch(),/online class payment/);
+ const p=await counterFixture(t);await p.launch();const attempt=await p.read();
+ await assert.rejects(p.pos.resetClassCounterPos(p.admin,attempt,p.user,false),/Check Square/);
+ const payload={...attempt.payload,counter_pos:{...attempt.payload.counter_pos,launched_at:'2026-11-16T11:58:00Z'}};
+ await p.admin.from('square_checkout_attempts').update({payload}).eq('id',attempt.id);
+ const old=await p.read();p.addReceipt(old);
+ assert.equal((await p.pos.resetClassCounterPos(p.admin,old,p.user,true)).status,'completed');
+});
+
+
+test('a frozen counter mode prevents a simultaneous online link and can resume before the one-time POS launch',async t=>{
+ const h=await counterFixture(t);
+ const request=h.flow.classCheckoutRequest({person_id:h.child,items:[{class_id:h.sessions[0]}]});
+ const prepared=await h.flow.startClassCheckout(h.admin,{householdId:h.family,userId:h.user,request,counterPos:true});
+ await h.admin.rpc('freeze_square_checkout_request',{p_id:prepared.id,p_request:{checkout_mode:'counter_pos'}});
+ await assert.rejects(h.flow.startClassCheckout(h.admin,{householdId:h.family,userId:h.user,request}),/Square counter payment/);
+ assert.equal(h.requests.filter(row=>row.path.includes('payment-links')).length,0);
+ assert.match((await h.launch()).url,/^square-commerce-v1:/);
+});
+test('staff counter API binds the saved registration to its date and never accepts a browser price',async t=>{
+ const h=await counterFixture(t);
+ const modules=loadSquareModules({now:'2026-11-16T12:00:00Z',mocks:{
+  '@/lib/authz':{requireStaffContext:async()=>({ok:true,role:'staff',user:{id:h.user},admin:h.admin})},
+  '@/lib/class-checkout':h.flow,'@/lib/class-counter-pos':h.pos,
+ }});
+ const api=modules.load('src/app/api/admin/classes/[id]/payment/route.ts');
+ const post=(classId,body,origin='http://localhost:3000')=>api.POST(new Request('http://localhost:3000/api/admin/classes/'+classId+'/payment',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)}),{params:Promise.resolve({id:classId})});
+ assert.equal((await post(h.sessions[0],{mode:'start',registration_id:h.registration},'https://elsewhere.test')).status,403);
+ assert.equal((await post(h.sessions[1],{mode:'start',registration_id:h.registration})).status,409);
+ const result=await(await post(h.sessions[0],{mode:'start',registration_id:h.registration,amount:1,person_id:h.sibling})).json();
+ assert.equal(result.ok,true);
+ assert.equal(JSON.parse(new URL(result.url).searchParams.get('data')).amount_money.amount,3000);
+ assert.equal((await h.read()).payload.request.person_id,h.child);
+});
+test('public class POS return rejects a forged capability before reading private data',async()=>{
+ const route=loadSquareModules({mocks:{'@/lib/supabase/admin':{createAdminSupabaseClient(){throw Error('No database access expected');}}}}).load('src/app/api/square/class-pos-return/route.ts');
+ const post=(state,origin='http://localhost:3000')=>route.POST(new Request('http://localhost:3000/api/square/class-pos-return',{method:'POST',headers:{origin},body:JSON.stringify({state,transaction_id:'fake-receipt'})}));
+ assert.equal((await post('class.fake')).status,400);
+ assert.equal((await post('class.fake','https://elsewhere.test')).status,403);
+});
+
+test('a prepared counter mode with no issued launch can be safely closed without a Square charge',async t=>{
+ const h=await counterFixture(t),request=h.flow.classCheckoutRequest({person_id:h.child,items:[{class_id:h.sessions[0]}]});
+ const prepared=await h.flow.startClassCheckout(h.admin,{householdId:h.family,userId:h.user,request,counterPos:true});
+ await h.admin.rpc('freeze_square_checkout_request',{p_id:prepared.id,p_request:{checkout_mode:'counter_pos'}});
+ assert.equal((await h.flow.closeClassCheckout(h.admin,await h.read())).status,'cancelled');
+ assert.equal(h.requests.length,0);
 });
