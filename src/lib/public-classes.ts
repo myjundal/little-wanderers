@@ -151,6 +151,18 @@ export function timeOnlyLabel(iso: string) {
   return date.toLocaleTimeString('en-US', { timeZone: CLASS_TIME_ZONE, hour: 'numeric', minute: '2-digit' }).toLowerCase();
 }
 
+export function classSessionTheme(item: { schedule_note?: string | null }) {
+  if (/Christmas-themed/i.test(item.schedule_note ?? '')) return 'Christmas theme';
+  if (/Holiday-themed/i.test(item.schedule_note ?? '')) return 'Holiday theme';
+  return null;
+}
+
+export function classDateLabel(iso: string) {
+  return new Date(iso).toLocaleDateString('en-US', {
+    timeZone: CLASS_TIME_ZONE, weekday: 'short', month: 'short', day: 'numeric',
+  });
+}
+
 export function compactCaregiverLabel(value: string | null) {
   if (!value) return 'Participation TBA';
   if (value.toLowerCase().includes('drop')) return 'Drop-off';

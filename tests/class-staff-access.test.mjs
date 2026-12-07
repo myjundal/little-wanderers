@@ -24,10 +24,12 @@ test('class route admits staff, owner and admin while rejecting other roles', as
 test('server page gives management controls and instructor assignments to the owner only', async () => {
   function Dashboard() {}
   function Assignments() {}
+  function JanuaryAdmin() {}
   for (const role of ['staff', 'owner', 'admin']) {
     const { default: Page } = loadModule('src/app/staff/classes/page.tsx', {
       'next/link': () => null,
       '@/components/staff/InstructorAssignments': Assignments,
+      '@/components/classes/JanuarySeriesAdmin': JanuaryAdmin,
       '@/components/staff/StaffDashboard': Dashboard,
       '@/components/staff/StaffToolNav': () => null,
       '@/lib/authz': { getCurrentUserRole: async () => ({ role }) },
@@ -36,6 +38,7 @@ test('server page gives management controls and instructor assignments to the ow
     const children = React.Children.toArray(page.props.children);
     assert.equal(children.find(child => child.type === Dashboard).props.canManageClasses, role === 'owner');
     assert.equal(children.some(child => child.type === Assignments), role === 'owner');
+    assert.equal(children.some(child => child.type === JanuaryAdmin), role === 'owner');
   }
 });
 

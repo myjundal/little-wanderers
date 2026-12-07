@@ -8,6 +8,8 @@ import ClassDescription from './ClassDescription';
 import {
   WEEKDAY_COLUMNS,
   compareWeeklyClasses,
+  classSessionTheme,
+  classDateLabel,
   buildGeneralWeeklySchedule,
   compactCaregiverLabel,
   timeOnlyLabel,
@@ -268,6 +270,14 @@ export default function PublicUpcomingClasses({ classes }: { classes: PublicClas
 
             <h3 style={{ margin: 0, color: '#4b4360', fontSize: '1.25rem' }}>{item.title}</h3>
             <ScheduleLine item={item} />
+            <ul aria-label="Available class dates" style={{ display: 'flex', flexWrap: 'wrap', gap: 8, listStyle: 'none', margin: 0, padding: 0 }}>
+              {item.occurrences.map((occurrence) => (
+                <li key={occurrence.id} style={{ padding: '7px 10px', borderRadius: 10, background: '#f3ecfb', color: '#5f3da4', fontSize: 13 }}>
+                  {classDateLabel(occurrence.start_time)}
+                  {classSessionTheme(occurrence) && <strong style={{ display: 'block', marginTop: 3 }}>{classSessionTheme(occurrence)}</strong>}
+                </li>
+              ))}
+            </ul>
             {item.instructor_name && (
               <p style={{ margin: 0, color: '#4b4360', lineHeight: 1.6, fontWeight: 800 }}>
                 {item.instructor_name}

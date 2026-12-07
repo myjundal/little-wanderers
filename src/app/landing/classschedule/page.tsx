@@ -9,9 +9,10 @@ import Link from 'next/link';
 import { createBrowserSupabaseClient } from '@/lib/supabase/browser';
 import ActionToast from '@/components/ui/ActionToast';
 import ClassDateBooking from '@/components/classes/ClassDateBooking';
+import JanuarySeriesInterest from '@/components/classes/JanuarySeriesInterest';
 import PreRegistrationNotice from '@/components/classes/PreRegistrationNotice';
 import ClassDescription from '@/components/classes/ClassDescription';
-import { compareWeeklyClasses } from '@/lib/public-classes';
+import { compareWeeklyClasses, classSessionTheme } from '@/lib/public-classes';
 import registrationStyles from '@/components/classes/class-registration.module.css';
 
 type Person = {
@@ -701,6 +702,7 @@ export default function ClassSchedulePage() {
       <PreRegistrationNotice />
 
       <p style={{ color: '#6f628d' }}>{CLASS_START_NOTE}</p>
+      <JanuarySeriesInterest />
       {message && <p style={{ marginTop: 12, color: '#5a4a8f' }}>{message}</p>}
       {claimingWaitlist && <p style={{ marginTop: 12, color: '#5a4a8f' }}>Updating your registration...</p>}
 
@@ -938,6 +940,9 @@ export default function ClassSchedulePage() {
                   <p className={registrationStyles.schedule}>{series.schedule_label ?? classDateLabel(series)}</p>
                   {series.schedule_note && <p className={registrationStyles.start}>{series.schedule_note}</p>}
                   <div className={registrationStyles.facts}><span>Ages {series.age_range ?? 'TBA'}</span><span>{compactCaregiverLabel(series.caregiver_participation)}</span><span>{series.duration_minutes ?? Math.round((new Date(series.end_time).getTime() - new Date(series.start_time).getTime()) / 60000)} minutes</span><span>{classSizeLabel(target.capacity)}</span></div>
+                  <ul className={registrationStyles.dates} aria-label="Available class dates">
+                    {series.occurrences.map(occurrence => <li key={occurrence.id}>{classDateLabel(occurrence)}{classSessionTheme(occurrence) ? ` · ${classSessionTheme(occurrence)}` : ''}</li>)}
+                  </ul>
                   <ClassDescription title={series.title} description={series.description} />
                   <details className={registrationStyles.registerOptions}>
                     <summary>Register</summary>

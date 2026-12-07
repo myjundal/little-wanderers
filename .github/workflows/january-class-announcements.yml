@@ -1,0 +1,41 @@
+name: January class announcements
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Check delivery counts without sending
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: january-class-announcements-production
+  cancel-in-progress: false
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - name: Deliver confirmed January announcements
+        env:
+          TRIGGER_TOKEN: ${{ secrets.CLASS_MINIMUM_TRIGGER_TOKEN }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request, urllib.error
+          token = os.environ.get('TRIGGER_TOKEN', '')
+          if not token:
+              raise SystemExit('Class announcement trigger credential is not configured.')
+          payload = json.dumps({'dry_run': os.environ['DRY_RUN'] == 'true'}).encode()
+          request = urllib.request.Request('https://www.thelittlewanderers.com/api/classes/january-announcements', data=payload, headers={'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'}, method='POST')
+          try:
+              with urllib.request.urlopen(request, timeout=295) as response:
+                  result = json.load(response)
+          except urllib.error.HTTPError as error:
+              raise SystemExit('Class announcement job returned HTTP ' + str(error.code))
+          print(json.dumps(result, indent=2))
+          if not result.get('ok') or result.get('review'):
+              raise SystemExit('Some deliveries need review.')
+          PY
