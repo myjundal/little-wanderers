@@ -1,3 +1,4 @@
+import { STUDIO_LOCATION, STUDIO_DIRECTIONS } from '@/lib/studio-location';
 import Link from 'next/link';
 
 export const metadata = {
@@ -16,11 +17,11 @@ export default function VisitUsPage() {
         </p>
         <p style={{lineHeight:1.7}}>Open daily, 9am–6pm Eastern. Check the reservation calendar for private events and closures. Weekend reservations are highly recommended.</p>
         <p><Link href="/open-play">Reserve Open Play →</Link></p>
-        <p style={{ marginBottom: 16 }}><strong>Location:</strong> Bishop&apos;s Corner, West Hartford, CT</p>
+        <p style={{ marginBottom: 16 }}><strong>Location:</strong> {STUDIO_LOCATION}</p>
         <p style={{ lineHeight: 1.7, marginBottom: 16 }}>
-          <strong>Landmark directions:</strong> On the Target side of the plaza, between The Paper Store and Float Forty One, near Marshalls, Chopt, and Koma.
+          <strong>Landmark directions:</strong> {STUDIO_DIRECTIONS}
         </p>
-        <p style={{ lineHeight: 1.7, marginBottom: 16 }}><strong>Parking & arrival:</strong> Parking is easy and plentiful throughout Bishop’s Corner, with convenient access from the Target side of the plaza.</p>
+        <p style={{ lineHeight: 1.7, marginBottom: 16 }}><strong>Parking & arrival:</strong> Parking is easy and plentiful throughout Bishop’s Corner. Continue past Target to the back of the plaza for our entrance.</p>
         <p style={{ lineHeight: 1.7, marginBottom: 16 }}>For birthday parties or larger celebrations, families are welcome to briefly pull up near the loading area while unloading supplies. Our team will be happy to help carry items inside whenever possible.</p>
         <p style={{ lineHeight: 1.7, marginBottom: 0 }}>Strollers are welcome with stroller parking zone.</p>
       </section>

@@ -1,3 +1,4 @@
+import { renderStudioLocationEmail } from '@/lib/studio-location';
 import { isLastOpenPlayArrival } from '@/lib/open-play-reservations';
 import { readPrivatePartyDays, privatePartyWindow } from '@/lib/private-party-open-play';
 import { sendResendEmail, validateEmail } from '@/lib/email-campaigns';
@@ -64,6 +65,7 @@ export function renderOpenPlayConfirmation(input: OpenPlayConfirmation) {
       <p><strong>ARRIVAL WINDOW · UNLIMITED STAY until closing.</strong> Arrive any time within your reserved window and enjoy unlimited play until closing.</p>
       ${!closing && isLastOpenPlayArrival({ starts_at: input.startTime, ends_at: input.endTime }) ? '<p><strong>Your arrival window is 4–5 PM. We close at 6 PM. Please finish your visit by then.</strong></p>' : ''}
       ${closing ? `<p><strong>Open Play ends at ${escapeHtml(timeFormat.format(closing))} on this date for a private party. Please finish your visit by then.</strong></p>` : ''}
+      ${renderStudioLocationEmail()}
       <p>Please complete your family’s waiver before your visit.</p>
       <p>Plans changed? No worries — you can change your date and arrival window from your dashboard. Any online payment stays with your reservation.</p>
       <p><a href="${escapeHtml(waiverUrl)}" style="color:#5f3da4;font-weight:700;">Complete your waiver</a> &nbsp;·&nbsp; <a href="${escapeHtml(manageUrl)}" style="color:#5f3da4;font-weight:700;">Change your reservation</a></p>

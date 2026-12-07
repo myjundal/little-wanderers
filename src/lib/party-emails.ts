@@ -1,3 +1,4 @@
+import { renderStudioLocationEmail } from '@/lib/studio-location';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { sendResendEmail } from '@/lib/email-campaigns';
 import { logger } from '@/lib/logger';
@@ -104,6 +105,7 @@ function renderShell(title: string, body: string) {
     <main style="max-width:640px;margin:0 auto;">
       <h1 style="font-size:22px;margin:0 0 14px;color:#4f3f82;">${escapeHtml(title)}</h1>
       ${body}
+      ${renderStudioLocationEmail()}
       <p style="color:#6d6480;font-size:13px;margin-top:22px;">Questions? Reply to this email and we will help.</p>
     </main>
   </body>

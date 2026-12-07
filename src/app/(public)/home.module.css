@@ -69,3 +69,7 @@
 @media(prefers-reduced-motion:reduce){.explore>a{transition:none}.explore>a:hover{transform:none}}
 
 .left h1>span{font-family:inherit}
+
+.left .heroLocation{margin:20px 0;padding:14px 16px;border:1px solid #e6d9ec;border-radius:14px;background:#f6f1f9;font-size:13px;line-height:1.7;color:#665175}
+.heroLocation strong{display:block;margin-bottom:4px;color:#57416b}
+.heroLocation a{color:#76558d;font-weight:700;text-decoration:underline;text-underline-offset:3px}

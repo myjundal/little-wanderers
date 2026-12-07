@@ -1,3 +1,4 @@
+import { STUDIO_LOCATION, STUDIO_DIRECTIONS } from '@/lib/studio-location';
 import { OPEN_PLAY_PRICING } from '@/lib/open-play-age-pricing';
 import styles from '@/app/(public)/home.module.css';
 import { CLASS_START_NOTE, CLASS_PRE_REGISTRATION_NOTE, classSizeLabel } from '@/lib/class-config';
@@ -94,8 +95,12 @@ export default async function HomeComingSoon() {
           <p className={styles.openingHours}><span>Open everyday</span><strong>9am–6pm</strong></p>
           <p>A thoughtful indoor play space for curious little ones, and a cozy cafe for their grown-ups. We’re ready for our first little adventures together.</p>
           <div className={styles.heroActions}><PastelButton href="/open-play">Reserve Open Play →</PastelButton><Link href="/classes">Explore classes</Link></div>
+          <p className={styles.heroLocation}>
+            <strong>Find us in {STUDIO_LOCATION}</strong>
+            {STUDIO_DIRECTIONS}{' '}
+            <Link href="/visit-us">Directions &amp; parking →</Link>
+          </p>
           <CrowdLevelCard compact showHours={false} />
-          <p className={styles.heroFootnote}>Bishop’s Corner, West Hartford</p>
         </div>
         <div className={styles.right}><PastelCard><div className={styles.heroImageFrame}><Image src="/play-studio.jpg" alt="Little Wanderers play studio with a purple foam pit, climbing structure, and slide" width={1280} height={749} priority sizes="(max-width: 980px) calc(100vw - 72px), (max-width: 1400px) 50vw, 700px" /></div></PastelCard><p className={styles.photoCaption}>Room to explore. Space to take a breath.</p></div>
       </section>
@@ -131,7 +136,7 @@ export default async function HomeComingSoon() {
       </section>
 
       <section className={styles.partyFeature}><div><p className={styles.partyEyebrow}>Celebrate with us</p><h2>A little party. A big memory.</h2><p>Explore our party spaces, packages, and available dates for your next celebration.</p></div><PastelButton href="/party" secondary>Explore birthday parties →</PastelButton></section>
-      <footer className={styles.homeFooter}><p>Find us in Bishop’s Corner, on the Target side between The Paper Store and Float Forty One.</p><div><Link href="/visit-us">Directions &amp; parking</Link><Link href="/cafe">Our cafe</Link><a href="https://www.instagram.com/littlewanderers.weha" target="_blank" rel="noreferrer">Instagram</a><Link href="/contact">Say hello</Link></div></footer>
+      <footer className={styles.homeFooter}><p>{STUDIO_LOCATION}. {STUDIO_DIRECTIONS}</p><div><Link href="/visit-us">Directions &amp; parking</Link><Link href="/cafe">Our cafe</Link><a href="https://www.instagram.com/littlewanderers.weha" target="_blank" rel="noreferrer">Instagram</a><Link href="/contact">Say hello</Link></div></footer>
     </main>
   );
 }

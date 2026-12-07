@@ -1,3 +1,4 @@
+import { renderStudioLocationEmail } from '@/lib/studio-location';
 import { WANDERLIST_CUTOFF } from '@/lib/signup-policy';
 import { CLASS_PRE_REGISTRATION_NOTE } from '@/lib/class-config';
 import crypto from 'crypto';
@@ -221,6 +222,7 @@ export async function sendClassRegistrationEmail(
       <table style="width:100%;border-collapse:collapse;border:1px solid #efe3ff;border-radius:12px;overflow:hidden;margin:18px 0;">
         <tbody>${details}</tbody>
       </table>
+      ${renderStudioLocationEmail()}
       <p style="color:#6d6480;font-size:13px;">Questions? Reply to this email and we will help.</p>
     </main>
   </body>
