@@ -43,7 +43,7 @@ test('Square request uses the frozen server family total, existing app callback 
  const {admin}=await database(t);const pos=modules().load('src/lib/square-admission-pos.ts');
  const first=await pos.startAdmissionPos(admin,[checkin,sibling],ids.user);
  const data=JSON.parse(new URL(first.url).searchParams.get('data'));
- assert.equal(data.amount_money.amount,2600);assert.equal(data.callback_url,'http://localhost:3000/staff/checkin');assert.equal(data.options.clear_default_fees,true);assert.deepEqual(Array.from(data.options.supported_tender_types),['CREDIT_CARD']);
+ assert.equal(data.amount_money.amount,2600);assert.equal(data.callback_url,'http://localhost:3000/staff/checkin');assert.equal(data.options.clear_default_fees,true);assert.deepEqual(Array.from(data.options.supported_tender_types),['CREDIT_CARD','SQUARE_GIFT_CARD']);
  assert.equal((await pos.startAdmissionPos(admin,[checkin,sibling],ids.user)).url,null);
  const closed=modules(undefined,{ADMISSION_POS_PAYMENTS_ENABLED:'false',ADMISSION_PAYMENTS_ENABLED:'true'}).load('src/lib/square-admission-pos.ts');
  await assert.rejects(closed.startAdmissionPos(admin,[checkin,sibling],ids.user),/not available/);
@@ -380,4 +380,88 @@ test('cash mode refuses an existing card checkout and requires explicit cash con
  const api=modules(provider.fetch,{}, {'@/lib/authz':{requireStaffContext:async()=>({ok:true,admin,user:{id:ids.user},role:'staff'})}}).load('src/app/api/admin/admission/pos/route.ts');
  const response=await api.POST({json:async()=>({mode:'cash',checkin_ids:[checkin,sibling]})});
  assert.equal(response.status,409);assert.match((await response.json()).error,/Confirm/);
+});
+
+async function giftCardCheckout(t,{split=false,tip=0}={}){
+ const {db,admin}=await database(t),sale=(await prepare(admin)).data,calls=[];
+ sale.launched_at=new Date(Date.now()-120000).toISOString();
+ const base={source_type:'CARD',order_id:'gift-order',location_id:'test-location',status:'COMPLETED',created_at:date,updated_at:date,note:`LW admission ${sale.id}`};
+ const payments=[{...base,id:'gift-payment',amount_money:{amount:split?1000:2600,currency:'USD'},card_details:{status:'CAPTURED',card:{card_brand:'SQUARE_GIFT_CARD'}}}];
+ if(split)payments.push({...base,id:'bank-payment',amount_money:{amount:1600,currency:'USD'},card_details:{status:'CAPTURED',card:{card_brand:'VISA'}}});
+ if(tip)payments.at(-1).tip_money={amount:tip,currency:'USD'};
+ const order={id:'gift-order',location_id:'test-location',state:'COMPLETED',total_money:{amount:2600+tip,currency:'USD'},...(tip?{total_tip_money:{amount:tip,currency:'USD'}}:{}),tenders:payments.map(payment=>({payment_id:payment.id}))};
+ const pos=modules(async(url,options)=>{
+  calls.push(options.method);
+  const path=new URL(url).pathname;
+  if(path==='/v2/payments')return Response.json({payments});
+  if(path.includes('/orders/'))return Response.json({order});
+  return Response.json({payment:payments.find(payment=>path.endsWith('/'+payment.id))});
+ }).load('src/lib/square-admission-pos.ts');
+ return {db,admin,sale,payments,order,pos,calls};
+}
+
+test('full gift card payment settles the family once through resume and repeated callback verification',async t=>{
+ const h=await giftCardCheckout(t);
+ assert.equal((await h.pos.reconcileAdmissionPos(h.admin,h.sale)).status,'paid');
+ const stored=(await h.db.query('select * from admission_pos_sales where id=$1',[h.sale.id])).rows[0];
+ assert.equal((await h.pos.verifyAdmissionPos(h.admin,stored,h.order.id)).status,'paid');
+ assert.equal((await h.db.query("select count(*)::int n from checkins where payment_status='paid'")).rows[0].n,2);
+ assert.equal((await h.db.query('select count(*)::int n from square_payment_receipts')).rows[0].n,1);
+ assert.ok(h.calls.every(method=>method==='GET'));
+});
+
+test('gift card plus bank card with tip settles only the full admission amount through recovery',async t=>{
+ const h=await giftCardCheckout(t,{split:true,tip:200});
+ // POS can put the common reference on the order instead of each tender.
+ h.order.line_items=[{note:`LW admission ${h.sale.id}`}];
+ for(const payment of h.payments)delete payment.note;
+ assert.equal((await h.pos.recoverAdmissionPos(h.admin,h.sale,ids.user,true)).status,'paid');
+ assert.equal((await h.db.query("select count(*)::int n from checkins where payment_status='paid'")).rows[0].n,2);
+ const saved=(await h.db.query('select count(*)::int n,sum(amount_cents)::int amount from square_payment_receipts')).rows[0];
+ assert.deepEqual(saved,{n:2,amount:2600});
+ assert.ok(h.calls.every(method=>method==='GET'));
+});
+
+test('unfinished gift card split cannot mark paid or release the checkout, and can finish without another launch',async t=>{
+ const h=await giftCardCheckout(t,{split:true});
+ h.order.state='OPEN';h.payments[1].status='APPROVED';
+ assert.equal((await h.pos.reconcileAdmissionPos(h.admin,h.sale)).status,'pending');
+ await assert.rejects(h.pos.verifyAdmissionPos(h.admin,h.sale,h.order.id),/review/);
+ await assert.rejects(h.pos.recoverAdmissionPos(h.admin,h.sale,ids.user,true),/pending payment/);
+ const bank=h.payments.pop();h.order.tenders.pop();
+ await assert.rejects(h.pos.verifyAdmissionPos(h.admin,h.sale,h.order.id),/paid amount/);
+ await assert.rejects(h.pos.recoverAdmissionPos(h.admin,h.sale,ids.user,true),/paid amount/);
+ assert.equal((await h.db.query('select count(*)::int n from square_payment_receipts')).rows[0].n,0);
+ assert.equal((await h.db.query('select status from admission_pos_sales where id=$1',[h.sale.id])).rows[0].status,'open');
+ bank.status='COMPLETED';h.payments.push(bank);h.order.tenders.push({payment_id:bank.id});h.order.state='COMPLETED';
+ assert.equal((await h.pos.reconcileAdmissionPos(h.admin,h.sale)).status,'paid');
+ assert.equal((await h.db.query('select count(*)::int n from admission_pos_sales')).rows[0].n,1);
+});
+
+test('duplicate payment references cannot count one gift card payment twice',async t=>{
+ const h=await giftCardCheckout(t);
+ h.payments[0].amount_money.amount=1300;
+ h.order.tenders.push({payment_id:h.payments[0].id});
+ await assert.rejects(h.pos.verifyAdmissionPos(h.admin,h.sale,h.order.id),/references/);
+ assert.equal((await h.db.query('select count(*)::int n from square_payment_receipts')).rows[0].n,0);
+ assert.equal((await h.db.query("select count(*)::int n from checkins where payment_status='paid'")).rows[0].n,0);
+});
+
+test('gift card splits reject invalid tenders before persisting any receipts',async t=>{
+ const h=await giftCardCheckout(t,{split:true});
+ const invalid=[
+  {status:'FAILED'},{status:'CANCELED'},{status:'APPROVED'},
+  {refunded_money:{amount:1,currency:'USD'}},{location_id:'other-location'},
+  {order_id:'other-order'},{source_type:'CASH'},{source_type:'EXTERNAL'},
+  {amount_money:{amount:1600,currency:'EUR'}},{amount_money:{amount:0,currency:'USD'}},
+  {amount_money:{amount:-100,currency:'USD'}},{amount_money:{amount:1600.5,currency:'USD'}},
+  {note:'unrelated sale'},{tip_money:{amount:100,currency:'USD'}},
+ ];
+ const original=structuredClone(h.payments[1]);
+ for(const overrides of invalid){
+  h.payments[1]={...original,...overrides};
+  await assert.rejects(h.pos.verifyAdmissionPos(h.admin,h.sale,h.order.id),/review|reference|operator/);
+  assert.equal((await h.db.query('select count(*)::int n from square_payment_receipts')).rows[0].n,0);
+ }
+ assert.equal((await h.db.query("select count(*)::int n from checkins where payment_status='paid'")).rows[0].n,0);
 });

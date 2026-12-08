@@ -73,7 +73,7 @@ export async function startAdmissionPos(admin:SupabaseClient,checkinIds:string[]
  if (tender === 'CASH') { sale.order_id = `cash:${sale.id}`; return recordAdmissionCash(admin, sale, role); }
  return {id:sale.id,pending:false,url:`square-commerce-v1://payment/create?data=${encodeURIComponent(JSON.stringify({
   amount_money:{amount:sale.amount_cents,currency_code:'USD'},callback_url:`${siteUrl}/staff/checkin`,client_id:appId,version:'1.3',location_id:config.locationId,state:createPosReturnState(sale.id),
-  notes:`LW admission ${sale.id}`,options:{supported_tender_types:['CREDIT_CARD'],clear_default_fees:true,auto_return:true},
+  notes:`LW admission ${sale.id}`,options:{supported_tender_types:['CREDIT_CARD','SQUARE_GIFT_CARD'],clear_default_fees:true,auto_return:true},
   ...(customer?{customer_id:customer.id}:{}),
  }))}`};
 }
@@ -119,11 +119,15 @@ export async function verifyAdmissionPos(admin:SupabaseClient,sale:PosSale,order
  const tip=order.total_tip_money?.amount??0;
  if(!Number.isSafeInteger(tip)||tip<0||(tip>0&&order.total_tip_money?.currency!=='USD'))throw new Error('Square tip requires review');
  assertUsd(order.total_money,sale.amount_cents+tip);
+ const paymentIds=(order.tenders??[]).map(tender=>tender.payment_id);
+ if(paymentIds.some(id=>!id)||new Set(paymentIds).size!==paymentIds.length)throw new Error('Square payment references require review');
  const payments:SquarePayment[]=[];
  for(const tender of order.tenders??[]){
   if(!tender.payment_id)throw new Error('A completed Square receipt is required');
   const {payment}=await squareRequest<{payment:SquarePayment}>(`/v2/payments/${encodeURIComponent(tender.payment_id)}`);
-  if(payment.id!==tender.payment_id||!['CARD','CASH'].includes(payment.source_type ?? '')||payment.order_id!==orderId||payment.location_id!==config.locationId||payment.status!=='COMPLETED'||payment.amount_money?.currency!=='USD'||(payment.refunded_money?.amount??0)!==0||!Number.isSafeInteger(payment.amount_money.amount))throw new Error('Square payment requires review');
+  // Square gift cards also use source_type CARD (card_brand SQUARE_GIFT_CARD).
+  // Verify every unique tender before persisting any receipt or settling admission.
+  if(payment.id!==tender.payment_id||!['CARD','CASH'].includes(payment.source_type ?? '')||payment.order_id!==orderId||payment.location_id!==config.locationId||payment.status!=='COMPLETED'||payment.amount_money?.currency!=='USD'||(payment.refunded_money?.amount??0)!==0||!Number.isSafeInteger(payment.amount_money.amount)||payment.amount_money.amount!<=0)throw new Error('Square payment requires review');
   // A callback/state alone is not payment proof. The provider's note binds this receipt to our frozen sale.
   if(payment.note!==`LW admission ${sale.id}`&&!order.line_items?.some(line=>line.note===`LW admission ${sale.id}`))throw new Error('Square receipt reference does not match this check-in');
   if(!payment.created_at||!Number.isFinite(Date.parse(payment.created_at))||Date.parse(payment.created_at)<Date.parse(sale.created_at)-60000)throw new Error('Square receipt predates this check-in');

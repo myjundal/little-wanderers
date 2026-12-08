@@ -585,6 +585,7 @@ export default function StaffCheckinPage() {
       {selected ? <><ul>{selected.visits.map(visit => <li key={visit.id}>{visit.name} — {money(visit.price_cents)}</li>)}</ul>
         <p style={{ fontSize: 28 }}><strong>{departedPayment ? 'Unlinked admission' : 'Total due'}: {money(selected.total)}</strong></p>
         {departedPayment ? <p role="status">This family has checked out. A payment made directly in Square may still need to be connected. <a href="#admission-help">Find and connect the existing receipt before collecting again.</a></p> : <p>Check in everyone visiting before payment. Membership, prepaid admission, and included adults are already applied.</p>}
+        <p>For a gift card, choose Gift Card in Square and scan the customer’s code or enter the card number. If needed, split the payment with a credit/debit card and finish the full total in Square.</p>
         {!!peopleIds.length && <p>Check in the selected visitors first to include them in this payment.</p>}
         <button style={{...button,marginRight:12}} disabled={!enabled || entriesLocked || !!peopleIds.length} onClick={() => void takePayment()}>{busy ? 'Checking with Square…' : `Pay ${money(selected.total)} in Square`}</button>
         <button type="button" style={button} disabled={!enabled || entriesLocked || !!peopleIds.length} onClick={() => void recordCash()}>Paid by cash</button>
@@ -613,7 +614,7 @@ export default function StaffCheckinPage() {
       <ul>{completion.visitors.map((name, index) => <li key={index}>{name}</li>)}</ul>
       {selected ? <>
         <p style={{ fontSize: 26 }}><strong>Total due: {money(selected.total)}</strong></p>
-        <p>Continue to Square on this iPad to collect this family’s payment.</p>
+        <p>Continue to Square on this iPad to collect this family’s payment. For a gift card, choose Gift Card in Square. You can split the total with a credit/debit card if the balance is short.</p>
         {!enabled && <p>Square handoff is currently closed. Admission is saved; collect payment at the counter.</p>}
         <button type="button" style={button} disabled={!enabled || busy || loading || !paymentsReady || !!pendingSale || !!launchUrl || needsVerification} onClick={() => void takePayment()}>Continue to Square — {money(selected.total)}</button>
         <p><button type="button" style={button} disabled={!enabled || busy || loading || !paymentsReady || !!pendingSale || !!launchUrl || needsVerification} onClick={() => void recordCash()}>Paid by cash</button></p>
