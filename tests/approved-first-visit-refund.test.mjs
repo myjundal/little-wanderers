@@ -3,10 +3,21 @@ import assert from 'node:assert/strict';
 import { loadSquareModules } from './helpers/admission-pos-harness.mjs';
 import { memoryAdmin } from './helpers/family-memory-admin.mjs';
 
-function fixture({ prepaid = false, mixed = false, covered = false } = {}) {
+function fixture({ prepaid = false, mixed = false, covered = false, goodwill = false, alias = false } = {}) {
  const approvalId='10000000-0000-4000-8000-000000000001', household='10000000-0000-4000-8000-000000000002';
  const approval={version:1,environment:'production',household_id:household,enrollment_id:'enrollment',order_id:'order',payment_id:'payment',amount_cents:1600,visit_date:'2026-11-15',expected_card_last4:'4150',reason:'Owner approved refund of the first visit after membership enrollment.'};
  const admin=memoryAdmin({membership_events:[{id:approvalId,household_id:household,action:'first_visit_refund_authorization',created_by_user_id:'5054a175-2ba6-4023-a289-a9b0635ccc5f',created_by_role:'owner',notes:JSON.stringify(approval)}],founding_memberships:[{id:'enrollment',household_id:household,environment:'production',status:prepaid?'pending':'active',square_card_id:'saved',child_ids:['child'],consent_at:'2026-11-15T22:00:00Z'}],checkins:[{id:'visit',person_id:'child',household_id:household,square_environment:'production',square_order_id:'order',price_cents:prepaid?0:1600,payment_status:prepaid?'prepaid':covered?'covered':'paid',checked_in_at:'2026-11-15T19:00:00Z'}],open_play_reservations:prepaid?[{id:'reservation',household_id:household,payment_environment:'production',payment_status:'paid',square_order_id:'order',amount_cents:1600}]:[]});
+ if(goodwill){
+  const receiptHousehold=alias?'old-household':household, receiptChild=alias?'old-child':'child';
+  Object.assign(approval,{version:2,scope:'latest_paid_pre_enrollment_visit',receipt_household_id:receiptHousehold,receipt_child_ids:[receiptChild],...(alias?{reconciliation_event_id:'reconciliation'}:{})});
+  admin.tables.membership_events[0].notes=JSON.stringify(approval);
+  admin.tables.founding_memberships[0].square_subscription_id='existing-monthly-subscription';
+  Object.assign(admin.tables.checkins[0],{household_id:receiptHousehold,person_id:receiptChild});
+  admin.tables.checkins.push({...admin.tables.checkins[0],id:'older-visit',square_order_id:'older-order',checked_in_at:'2026-11-10T19:00:00Z'});
+  admin.tables.staff_family_search_aliases=alias?[{alias_household_id:receiptHousehold,canonical_household_id:household}]:[];
+  admin.tables.people=[{id:'child',household_id:household,role:'child',first_name:'Spencer',birthdate:'2025-03-14'},...(alias?[{id:receiptChild,household_id:receiptHousehold,role:'child',first_name:'Spencer',birthdate:'2025-03-14'}]:[])];
+  if(alias) admin.tables.membership_events.push({id:'reconciliation',household_id:household,action:'membership_admission_reconciliation',created_by_user_id:'5054a175-2ba6-4023-a289-a9b0635ccc5f',created_by_role:'owner',notes:JSON.stringify({version:1,source:receiptHousehold,target:household,enrollment_id:'enrollment',mapping:[{old:receiptChild,next:'child',child:true}]})});
+ }
  const order={id:'order',location_id:'location',total_money:{amount:mixed?2744:1600,currency:'USD'},total_tax_money:{amount:mixed?44:0,currency:'USD'},tenders:[{payment_id:'payment'}]};
  const payment={id:'payment',order_id:'order',location_id:'location',status:'COMPLETED',source_type:'CARD',amount_money:structuredClone(order.total_money),created_at:'2026-11-15T19:01:00Z',card_details:{card:{card_brand:'VISA',last_4:'4150'}},refund_ids:[]};
  const refunds=new Map(), keys=new Map();let posts=0,lose=false,environment='production';
@@ -32,6 +43,49 @@ test('owner-approved refunds preserve mixed purchases, covered admission and pen
   assert.deepEqual(h.admin.tables.checkins,before.visits);assert.deepEqual(h.admin.tables.founding_memberships,before.members);
   assert.equal((await h.api.refundApprovedFirstVisit(h.admin,h.approvalId)).refund_id,r.refund_id);assert.equal(h.posts(),1);
  }
+});
+test('explicit goodwill approval refunds the latest paid pre-enrollment visit without changing either family or monthly billing',async()=>{
+ for(const alias of [false,true]){
+  const h=fixture({goodwill:true,alias});const before=structuredClone({visits:h.admin.tables.checkins,members:h.admin.tables.founding_memberships,people:h.admin.tables.people,aliases:h.admin.tables.staff_family_search_aliases});
+  const p=await h.api.previewApprovedFirstVisitRefund(h.admin,h.approvalId);assert.equal(p.a.amount_cents,1600);assert.equal(h.admin.writes.length,0);assert.match(p.reason,/goodwill/);
+  const result=await h.api.refundApprovedFirstVisit(h.admin,h.approvalId);assert.equal(result.audit_saved,true);assert.equal(result.amount_cents,1600);
+  await h.api.refundApprovedFirstVisit(h.admin,h.approvalId);assert.equal(h.posts(),1);
+  assert.deepEqual({visits:h.admin.tables.checkins,members:h.admin.tables.founding_memberships,people:h.admin.tables.people,aliases:h.admin.tables.staff_family_search_aliases},before);
+ }
+});
+test('an alias without independently verified owner child reconciliation cannot authorize goodwill money movement',async()=>{
+ for(const scenario of ['scope','version','actor','alias','event','event-owner','event-family','mapping','mapping-duplicate','name','birthday','child-role','source-household','unpaid','nonlatest','after-enrollment','inactive','subscription','prior-refund','amount','card','unapproved-child']){
+  const h=fixture({goodwill:true,alias:true});
+  const editApproval=fn=>{const v=JSON.parse(h.admin.tables.membership_events[0].notes);fn(v);h.admin.tables.membership_events[0].notes=JSON.stringify(v);};
+  const editLink=fn=>{const v=JSON.parse(h.admin.tables.membership_events[1].notes);fn(v);h.admin.tables.membership_events[1].notes=JSON.stringify(v);};
+  if(scenario==='scope')editApproval(v=>{delete v.scope;});
+  if(scenario==='version')editApproval(v=>{v.version=1;});
+  if(scenario==='actor')h.admin.tables.membership_events[0].created_by_role='staff';
+  if(scenario==='alias')h.admin.tables.staff_family_search_aliases[0].canonical_household_id='unrelated';
+  if(scenario==='event')h.admin.tables.membership_events[1].action='directory_link';
+  if(scenario==='event-owner')h.admin.tables.membership_events[1].created_by_user_id='unrelated';
+  if(scenario==='event-family')editLink(v=>{v.target='unrelated';});
+  if(scenario==='mapping')editLink(v=>{v.mapping[0].next='unrelated';});
+  if(scenario==='mapping-duplicate')editLink(v=>{v.mapping.push({...v.mapping[0]});});
+  if(scenario==='name')h.admin.tables.people[1].first_name='Another child';
+  if(scenario==='birthday')h.admin.tables.people[1].birthdate='2025-04-14';
+  if(scenario==='child-role')h.admin.tables.people[1].role='adult';
+  if(scenario==='source-household')h.admin.tables.people[1].household_id='unrelated';
+  if(scenario==='unpaid')h.admin.tables.checkins[0].payment_status='due';
+  if(scenario==='nonlatest')h.admin.tables.checkins.push({...h.admin.tables.checkins[0],id:'newer',square_order_id:'newer-order',checked_in_at:'2026-11-15T20:00:00Z'});
+  if(scenario==='after-enrollment')h.admin.tables.founding_memberships[0].consent_at='2026-11-15T18:00:00Z';
+  if(scenario==='inactive')h.admin.tables.founding_memberships[0].status='pending';
+  if(scenario==='subscription')h.admin.tables.founding_memberships[0].square_subscription_id=null;
+  if(scenario==='prior-refund')h.payment.refunded_money={amount:1600,currency:'USD'};
+  if(scenario==='amount')editApproval(v=>{v.amount_cents=3200;});
+  if(scenario==='card')h.payment.card_details.card.last_4='9999';
+  if(scenario==='unapproved-child')h.admin.tables.checkins[0].person_id='other';
+  await assert.rejects(h.api.refundApprovedFirstVisit(h.admin,h.approvalId),scenario);assert.equal(h.posts(),0,scenario);
+ }
+});
+test('concurrent or uncertain goodwill requests share one original-payment refund',async()=>{
+ const h=fixture({goodwill:true,alias:true});h.lose();await assert.rejects(h.api.refundApprovedFirstVisit(h.admin,h.approvalId),/Lost response/);
+ await Promise.all([h.api.refundApprovedFirstVisit(h.admin,h.approvalId),h.api.refundApprovedFirstVisit(h.admin,h.approvalId)]);assert.equal(h.posts(),1);
 });
 test('lost responses and concurrent attempts share one original-payment refund',async()=>{
  const h=fixture();h.lose();await assert.rejects(h.api.refundApprovedFirstVisit(h.admin,h.approvalId),/Lost response/);
