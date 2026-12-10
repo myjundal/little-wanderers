@@ -2,7 +2,7 @@
 
 This additive feature reuses the existing private revenue policy, receipt calculator and admin application. It is disabled by default. Internal business plans, actual results, targets, source exports, screenshots and reconciliation notes belong in ignored `.private/`, never this public documentation.
 
-The implementation is a prototype for review. It includes closed-period facts, aggregate reports, a compact initiative register, operational logging and a hosted trigger adapter. It does not yet implement immutable target/report history, all financial integrations, or the expanded reporting-delivery contract. Do not deploy it as a completed management system.
+The implementation provides partial management reporting behind disabled-by-default release flags. It includes closed-period facts, aggregate reports, a compact initiative register, operational logging and a hosted trigger adapter. It does not yet implement immutable target/report history, all financial integrations, or the expanded reporting-delivery contract. Do not deploy it as a completed management system.
 
 ## Code map
 
@@ -18,6 +18,8 @@ The implementation is a prototype for review. It includes closed-period facts, a
 Run `node --test tests/ceo/*.test.mjs` for offline synthetic metric/API/Postgres tests. Existing revenue regressions must also pass. Run scoped ESLint, TypeScript and a Next production build with synthetic configuration. `node scripts/ceo/sample-reports.mjs` creates five offline synthetic reports in ignored `.private/ceo/samples`; it never reads production.
 
 The backend reuses the application's service-role client. It is not a dedicated least-privilege read-only database credential. New reporting tables revoke browser-role access; source access remains a deployment hardening decision. Failed/capped source reads remain incomplete. No raw household evidence is returned in executive report exports.
+
+See [the additive financial ledger](./FINANCE.md) for the separate financial-first view, immutable data revisions and synthetic samples. Executive preview and saved reports read the canonical financial ledger revision. Missing ledger data never falls back to the legacy close-input estimate; the legacy POST action returns 409. The archived close-input shape below is retained only as a reference for old records.
 
 ## Private inputs
 

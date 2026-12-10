@@ -1,3 +1,6 @@
+import {ledgerExecutiveMetrics,financialPositionMetrics} from '@/lib/ceo/finance/bridge';
+import type {FinancialReport} from '@/lib/ceo/finance/model';
+import {REPORT_VERSION} from '@/lib/ceo/calendar';
 import { dateKey, days, priorPeriod, shiftDay, type Cadence, type Period } from '@/lib/ceo/dates';
 import { METRIC_VERSION, type DailyFact, type FinanceInput, type Metric, type PrivateConfig, type Report } from '@/lib/ceo/contracts';
 import { metric } from '@/lib/ceo/metrics';
@@ -62,20 +65,23 @@ export function rollup(facts: DailyFact[], period: Period): Metric[] {
     return { ...template, value, ...(template.denominator !== undefined ? { numerator, denominator } : {}), quality: value === null ? 'unavailable' : values.every(m => m?.quality === 'confirmed') ? 'confirmed' : 'provisional', note: template.note + (!complete ? ' Period has missing/unknown daily facts; no extrapolation.' : '') } as Metric;
   });
 }
-export function generateReport(args: { cadence: Cadence; period: Period; facts: DailyFact[]; config: PrivateConfig; now: string; extra?: Metric[]; finance?: FinanceInput; priorFinance?: FinanceInput }): Report {
+export function generateReport(args: { cadence: Cadence; period: Period; facts: DailyFact[]; config: PrivateConfig; now: string; extra?: Metric[]; finance?: FinanceInput; priorFinance?: FinanceInput;financialLedger?:FinancialReport;priorFinancialLedger?:FinancialReport;ledgerRevision?:{revision:number;content_hash:string|null} }): Report {
   const { cadence, period, facts, config, now } = args;
+  for(const [report,expectedPeriod] of [[args.financialLedger,period],[args.priorFinancialLedger,priorPeriod(cadence,period)]] as const) {
+    if(report && (report.period.start!==expectedPeriod.start || report.period.end!==expectedPeriod.end))throw Error('Financial ledger period must match the executive report.');
+  }
   if (period.end >= dateKey(now)) throw new Error('Report period must be closed.');
   const expected = days(period), relevant = facts.filter(f => f.version === METRIC_VERSION && expected.includes(f.date));
   const missing = expected.filter(date => !relevant.some(f => f.date === date));
-  const finances = financialMetrics(args.finance, config.definitions_approved), priorFinances = financialMetrics(args.priorFinance, config.definitions_approved);
+  const finances = args.financialLedger?ledgerExecutiveMetrics(args.financialLedger):financialMetrics(args.finance, config.definitions_approved), priorFinances = args.priorFinancialLedger?ledgerExecutiveMetrics(args.priorFinancialLedger):financialMetrics(args.priorFinance, config.definitions_approved);
   const actual = [...rollup(facts, period), ...finances.metrics, ...unavailable.map(([id, label, unit, note]) => metric(id, label, null, unit, note))];
-  for (const extra of args.extra ?? []) { const i = actual.findIndex(m => m.id === extra.id); if (i >= 0) actual[i] = extra; else actual.push(extra); }
+  for (const extra of args.extra ?? []) { if(args.financialLedger&&extra.id.startsWith('FIN_'))throw Error('Financial ledger metrics cannot be overridden.'); const i = actual.findIndex(m => m.id === extra.id); if (i >= 0) actual[i] = extra; else actual.push(extra); }
   let comparisons = [priorPeriod(cadence, period)];
   if (cadence === 'weekly') comparisons = [1, 2, 3, 4].map(n => ({ start: shiftDay(period.start, -7 * n), end: shiftDay(period.end, -7 * n) }));
   const priorSets = comparisons.map(p => rollup(facts, p));
   const metrics = actual.map(m => {
     const priorValues = priorSets.map(set => set.find(p => p.id === m.id)?.value);
-    const prior = m.id.startsWith('FIN_') ? priorFinances.metrics.find(p => p.id === m.id)?.value ?? null : priorValues.every(v => typeof v === 'number') ? priorValues.reduce<number>((s, v) => s + v!, 0) / priorValues.length : null;
+    const prior = args.financialLedger&&financialPositionMetrics.has(m.id)?null:m.id.startsWith('FIN_') ? priorFinances.metrics.find(p => p.id === m.id)?.value ?? null : priorValues.every(v => typeof v === 'number') ? priorValues.reduce<number>((s, v) => s + v!, 0) / priorValues.length : null;
     return { ...m, target: config.approved ? config.targets[`${cadence}:${m.id}`] ?? null : null, prior, forecast: m.id === 'FIN_RUNWAY' && finances.forecast.length === 13 ? finances.forecast[12].base_cents : null };
   });
   const exceptions = [...new Set([...missing.map(d => `Missing daily snapshot: ${d}.`), ...relevant.flatMap(f => f.exceptions), ...finances.exceptions])];
@@ -84,8 +90,8 @@ export function generateReport(args: { cadence: Cadence; period: Period; facts: 
   const states = relevant.flatMap(f => f.sources);
   const sources = [...new Set(states.map(s => s.source))].map(source => { const entries = states.filter(s => s.source === source); return { source, stale: entries.some(s => !s.fetched_at || Date.parse(now) - Date.parse(s.fetched_at) > 36 * 3600000), complete: !missing.length && entries.every(s => s.complete), rows: Math.max(...entries.map(s => s.rows)), fetched_at: entries.some(s => !s.fetched_at) ? null : entries.map(s => s.fetched_at!).sort()[0], note: 'Oldest retrieval time among period snapshots; retrieval is not upstream accounting close.' }; });
   for (const source of sources) if (source.stale) exceptions.push(`${source.source} snapshots are older than 36 hours or lack a retrieval time; refresh for late corrections.`);
-  const finalized = !missing.length && !exceptions.length && metrics.every(m => m.quality === 'confirmed') && args.finance?.finalized;
-  return { cadence, period, version: METRIC_VERSION, as_of: now, completeness: finalized ? 'finalized' : 'preliminary', location: config.location, metrics, sources, exceptions, coverage: { expected_days: expected.length, available_days: relevant.length, missing_dates: missing }, changes,
+  const finalized = !missing.length && !exceptions.length && metrics.every(m => m.quality === 'confirmed') && (args.financialLedger?args.financialLedger.reconciliation==='verified':args.finance?.finalized);
+  return { report_version:REPORT_VERSION,...(args.financialLedger&&args.ledgerRevision?{financial_ledger:{...args.ledgerRevision,report:args.financialLedger}}:{}),cadence, period, version: METRIC_VERSION, as_of: now, completeness: finalized ? 'finalized' : 'preliminary', location: config.location, metrics, sources, exceptions, coverage: { expected_days: expected.length, available_days: relevant.length, missing_dates: missing }, changes,
     decisions: ['Resolve provisional financial definitions and data exceptions before using this report for budget or expansion decisions.', ...(config.approved ? [] : ['Approve private cadence-specific targets; proposed targets have not been adopted.'])],
     actions: cadence === 'daily' ? ['Review unresolved safety, staffing, system and payment exceptions.'] : [`Select at most ${cadence === 'weekly' ? 'two' : 'three'} initiatives with an owner, evidence window and due date.`, 'Reconcile missing source data and restate affected periods after corrections.'],
     daily: relevant.map(f => ({ date: f.date, detail: f.detail })), cash_forecast: finances.forecast };

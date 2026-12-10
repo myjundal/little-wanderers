@@ -31,3 +31,14 @@ test('hosted tick uses global lease, creates due packages, and does not resend a
  const runs=await db.query("select status from ceo_report_runs where run_key='scheduler-tick'");assert.equal(runs.rows[0].status,'succeeded');
  const counts=await db.query("select count(*)::int n from ceo_report_snapshots where cadence='quarterly'");assert.equal(counts.rows[0].n,1);
 });
+test('disabled scheduling performs no lock, source read or write',async()=>{
+ const {load}=loadSquareModules({mocks:{'@/lib/ceo/store':{loadConfig:async()=>({...c,schedules_enabled:false})}}});
+ const result=await load('src/lib/ceo/scheduler.ts').schedulerTick({rpc:()=>{throw Error('Must not lock');}},new Date(asOf));assert.equal(result.enabled,false);assert.equal(result.completed,0);
+});
+test('a failed versioned package retries by its original identity',async()=>{
+ const {load}=setup(),jobs=load('src/lib/ceo/jobs.ts'),p={start:'2027-04-03',end:'2027-04-03'};fail=true;
+ await assert.rejects(jobs.runReport(admin,c,'daily',p,false,'daily_financial'),/retry/);fail=false;
+ await db.query("update ceo_report_runs set next_attempt_at=now()-interval '1 minute' where run_key=$1",[jobs.runKey('daily',p,'daily_financial')]);
+ await load('src/lib/ceo/scheduler.ts').schedulerTick(admin,new Date(asOf));
+ const r=(await db.query('select report from ceo_report_snapshots where run_key=$1',[jobs.runKey('daily',p,'daily_financial')])).rows[0];assert.equal(r.report.report_type,'daily_financial');
+});

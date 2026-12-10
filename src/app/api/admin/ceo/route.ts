@@ -57,8 +57,7 @@ export async function POST(req: Request) {
       if (body.config.schedules_enabled !== current.schedules_enabled) return Response.json({ ok: false, error: 'Schedule activation requires a separate approved release.' }, { status: 403, headers });
       const result = await admin.from('ceo_config').update({ config: body.config, updated_at: new Date().toISOString() }).eq('id', true); if (result.error) throw new Error('Save failed.');
     } else if (body.action === 'finance') {
-      if (body.input.period.end >= dateKey(new Date())) return Response.json({ ok: false, error: 'Financial inputs must cover a closed period.' }, { status: 400, headers });
-      const result = await admin.from('ceo_finance_inputs').upsert({ period_start: body.input.period.start, period_end: body.input.period.end, input: body.input, updated_at: new Date().toISOString() }); if (result.error) throw new Error('Save failed.');
+      return Response.json({ ok: false, error: 'Legacy close inputs are archived. Use the financial ledger import for executive reporting.' }, { status: 409, headers });
     } else if (body.action === 'initiative') {
       const result = await admin.rpc('ceo_save_initiative', { p_id: body.initiative.id || randomUUID(), p_revision: body.revision, p_initiative: body.initiative });
       if (result.error) return Response.json({ ok: false, error: 'Initiative changed elsewhere or the active initiative limit was reached. Refresh and retry.' }, { status: 409, headers });

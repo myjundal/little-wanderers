@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { loadSquareModules } from '../helpers/admission-pos-harness.mjs';
-import { config } from './fixtures.mjs';
+import { config, finance } from './fixtures.mjs';
 const owner=fs.readFileSync('src/lib/revenue-access.ts','utf8').match(/REVENUE_OWNER_ID = '([^']+)'/)[1];
 function app(context,extra={}){let reads=0,writes=0;const admin={from(){reads++;return {select(){return this},order(){return this},limit(){return this},eq(){return this},maybeSingle(){return Promise.resolve({data:null,error:null})},then(resolve){resolve({data:[],error:null})},update(){writes++;return this},upsert(){writes++;return this}}}};const modules=loadSquareModules({now:'2028-01-15T13:00:00Z',env:{CEO_COMMAND_CENTER_ENABLED:'true',...extra.env},mocks:{'@/lib/authz':{getCurrentUserRole:async()=>context},'@/lib/supabase/admin':{createAdminSupabaseClient:()=>admin},'@/lib/ceo/store':{loadConfig:async()=>config()},'@/lib/ceo/jobs':{previewReport:async()=>({cadence:'daily',period:{start:'2027-01-01',end:'2027-01-01'},metrics:[],exceptions:[]}),runKey:()=> 'synthetic'},...extra.mocks}});return {route:modules.load('src/app/api/admin/ceo/route.ts'),reads:()=>reads,writes:()=>writes};}
 test('financial APIs deny anonymous, staff, admin, instructor, other owner, household owner and owner kiosk before reading business data',async()=>{
@@ -18,6 +18,9 @@ test('writes require explicit server activation and same-origin requests',async(
 });
 test('owner cannot activate schedules through the planning input editor',async()=>{
  const a=app({user:{id:owner},role:'owner',isKiosk:false},{env:{CEO_COMMAND_CENTER_WRITES_ENABLED:'true'}});const r=await a.route.POST(new Request('https://example.test/api/admin/ceo',{method:'POST',headers:{origin:'https://example.test'},body:JSON.stringify({action:'config',config:{...config(),schedules_enabled:true}})}));assert.equal(r.status,403);assert.equal(a.writes(),0);
+});
+test('retired manual financial inputs cannot silently bypass the canonical ledger',async()=>{
+ const a=app({user:{id:owner},role:'owner',isKiosk:false},{env:{CEO_COMMAND_CENTER_WRITES_ENABLED:'true'}});const r=await a.route.POST(new Request('https://example.test/api/admin/ceo',{method:'POST',headers:{origin:'https://example.test'},body:JSON.stringify({action:'finance',input:finance()})}));assert.equal(r.status,409);assert.equal(a.writes(),0);
 });
 test('scheduler requires a dedicated strong bearer token and all activation switches',async()=>{
  const secret='synthetic-32-character-reporting-secret';const {load}=loadSquareModules({env:{CEO_REPORT_CRON_SECRET:secret}});const route=load('src/app/api/internal/ceo/tick/route.ts');let r=await route.POST(new Request('https://example.test/api/internal/ceo/tick',{method:'POST'}));assert.equal(r.status,401);r=await route.POST(new Request('https://example.test/api/internal/ceo/tick',{method:'POST',headers:{authorization:'Bearer '+secret}}));assert.equal(r.status,503);
