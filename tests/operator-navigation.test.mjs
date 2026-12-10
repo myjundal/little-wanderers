@@ -56,6 +56,7 @@ test('personal login immediately renders the shared operator dashboard before cu
     const Page = loadModule('src/app/landing/page.tsx', {
       react, 'next/link': 'a', '@/components/staff/OperatorDashboard': Dashboard,
       '@/app/teaching/page': () => null, '@/lib/supabase/browser': {}, '@/components/crowd/CrowdLevelCard': () => null,
+      '@/components/soft-opening/UpcomingOpenPlayVisits': () => null,
       '@/components/landing/BookingNextSteps': () => null, '@/lib/feature-flags': {}, '@/lib/households': {},
       '@/components/membership/FoundingMembershipSummary': () => null,
       '@/lib/use-owner-dashboard-access': { useOperatorAccess: () => ({ isLoading: false, canUseOwnerDashboard: true, role, roles: [role], isKiosk: false }) },
@@ -73,7 +74,7 @@ test('PIN dashboard uses the same dashboard component and identity', async () =>
     '@/lib/authz': { getCurrentUserRole: async () => ({ role: 'staff', roles: ['staff'], isKiosk: true }) },
     '@/lib/revenue-access': { canViewRevenue: () => false },
     '@/components/staff/OperatorDashboard': Dashboard,
-  }, { React }).default;
+  }, { React, process: {env:{}} }).default;
   const page = await Page();
   assert.equal(page.type, Dashboard);
   assert.equal(page.props.isKiosk, true);
