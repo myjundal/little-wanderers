@@ -49,3 +49,10 @@ next-env.d.ts
 
 # Misc
 .DS_Store
+
+# Private business evidence, attachments and generated reports
+/.private/
+/.codex-attachments/
+/outputs/
+/artifacts/
+/work/

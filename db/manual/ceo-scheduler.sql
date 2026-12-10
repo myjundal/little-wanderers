@@ -1,0 +1,18 @@
+-- MANUAL APPROVAL ONLY. Not a migration. Do not execute before owner approval.
+-- Inspect installed extensions, existing jobs, request timeouts, plan/compute limits,
+-- Vault permissions, Vercel maxDuration and endpoint staging results first.
+-- SELECT name,installed_version FROM pg_available_extensions WHERE name IN ('pg_cron','pg_net');
+-- SELECT jobid,jobname,schedule,active FROM cron.job;
+-- Store approved absolute endpoint and 32+ character dedicated job token in Supabase Vault.
+-- Keep values OUT of this repository and logs. Example names: ceo_tick_url, ceo_tick_secret.
+-- If pg_cron + pg_net are available, one hourly hosted tick is sufficient for proposed ET delivery.
+-- SELECT cron.schedule('ceo-report-tick','0 * * * *',$job$
+--   SELECT net.http_post(
+--     url := (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name='ceo_tick_url'),
+--     headers := jsonb_build_object('Content-Type','application/json','Authorization','Bearer ' ||
+--       (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name='ceo_tick_secret')),
+--     body := '{}'::jsonb, timeout_milliseconds := 300000);
+-- $job$);
+-- Enable config.schedules_enabled and the three server flags ONLY in the approved activation.
+-- Rollback: SELECT cron.unschedule('ceo-report-tick'); disable env flags and private config.
+-- pg_net acceptance is not proof the HTTP job succeeded. Monitor response status and private run ledger.
