@@ -13,6 +13,8 @@ The implementation provides partial management reporting behind disabled-by-defa
 - `20261210_ceo_command_center.sql`: additive schema/functions, service-role access only. No jobs or business data are inserted.
 - `db/manual/ceo-scheduler.sql`: commented, unexecuted example; not an activation migration.
 
+See [hosted private delivery](./SERVER_DELIVERY.md) for selected-file OAuth, durable delivery completion, scheduled synthetic acceptance, activation and rollback. The delivery adapter is implemented; server credentials and an observed scheduled acceptance run are still required before live operation.
+
 ## Validation
 
 Run `node --test tests/ceo/*.test.mjs` for offline synthetic metric/API/Postgres tests. Existing revenue regressions must also pass. Run scoped ESLint, TypeScript and a Next production build with synthetic configuration. `node scripts/ceo/sample-reports.mjs` creates five offline synthetic reports in ignored `.private/ceo/samples`; it never reads production.

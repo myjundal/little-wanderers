@@ -1,0 +1,110 @@
+import {randomUUID} from 'node:crypto';
+import type {SupabaseClient} from '@supabase/supabase-js';
+import type {Report,Initiative} from '@/lib/ceo/contracts';
+import {REPORT_VERSION,duePackages} from '@/lib/ceo/calendar';
+import {dateKey,shiftDay,periodFor,lastClosedPeriod,type Period} from '@/lib/ceo/dates';
+import {aggregateExport} from '@/lib/ceo/finance/export';
+import {financialReport} from '@/lib/ceo/finance/report';
+import {loadFinanceRevision} from '@/lib/ceo/finance/store';
+import {digest} from '@/lib/ceo/finance/ledger';
+import {initiativeSchema} from '@/lib/ceo/validation';
+import {PrivateDriveClient,DriveFailure,type DriveSettings} from '@/lib/ceo/drive-client';
+
+type Payload={schema_version:string;report_type:string;cadence:string;reporting_period:Period;generation_timestamp:string;synthetic:boolean;report_classification:string;report_status:string;[key:string]:unknown};
+type FileLink={format:string;id:string;url:string;sha256:string;drive_file_id?:string;drive_url?:string};
+type Entry={report_type:string;cadence:string;period:Period;generated_at:string;source_hash:string;files:FileLink[];[key:string]:unknown};
+type Index={latest:Record<string,Entry>;history:Entry[];synthetic:boolean;[key:string]:unknown};
+type Snapshot={run_key:string;revision:number;report:Report};
+const setting=(env:NodeJS.ProcessEnv,name:string)=>{const v=env[name];if(!v)throw new DriveFailure('DRIVE_AUTH_NOT_CONFIGURED');return v;};
+export function driveSettings(env:NodeJS.ProcessEnv=process.env,staging=false):DriveSettings{
+ const prefix=staging?'CEO_DRIVE_STAGING_':'CEO_DRIVE_';
+ const folderId=setting(env,prefix+'FOLDER_ID'),indexId=setting(env,prefix+'INDEX_ID');
+ if(staging&&(folderId===env.CEO_DRIVE_FOLDER_ID||indexId===env.CEO_DRIVE_INDEX_ID||(env.CEO_DRIVE_STAGING_MARKDOWN_INDEX_ID&&env.CEO_DRIVE_STAGING_MARKDOWN_INDEX_ID===env.CEO_DRIVE_MARKDOWN_INDEX_ID)))throw new DriveFailure('STAGING_DESTINATION_NOT_SEPARATE');
+ return {clientId:setting(env,'CEO_DRIVE_CLIENT_ID'),clientSecret:setting(env,'CEO_DRIVE_CLIENT_SECRET'),refreshToken:setting(env,'CEO_DRIVE_REFRESH_TOKEN'),folderId,indexId,markdownIndexId:staging?env.CEO_DRIVE_STAGING_MARKDOWN_INDEX_ID:setting(env,'CEO_DRIVE_MARKDOWN_INDEX_ID')};
+}
+function base(report:Report,type:string,cadence:string=report.cadence,period=report.period):Payload{
+ const deadline=duePackages(new Date(report.as_of)).find(p=>p.kind===report.report_type&&p.period.start===period.start&&p.period.end===period.end)?.due_at??null;
+ return {delivery_deadline_at:deadline,schema_version:'lw-delivery-1.0.0',report_type:type,cadence,reporting_period:period,generation_timestamp:report.as_of,timezone:'America/New_York',currency:'USD',data_freshness:{closed_business_date:shiftDay(dateKey(report.as_of),-1),sources:report.sources.map(s=>({source:s.source,fetched_at:s.fetched_at,complete:s.complete,stale:s.stale??false})),date_coverage:report.coverage},source_systems:report.sources.map(s=>s.source),metric_definition_version:{operations:report.version,finance:'finance-1.0.0',report:report.report_version??REPORT_VERSION,delivery:'lw-delivery-1.0.0'},reconciliation_status:'partial_unreconciled',approved_target_version:null,missing_data:['Financial close and effective-dated target approval are incomplete.'],known_limitations:['Receipts, earned revenue, profit and bank cash are distinct. Missing data is not zero.','Source timestamps and completed date coverage must be checked before treating a report as current.','Only aggregate data is exported; employee/customer identifiers and raw financial evidence are excluded.'],report_classification:'actual',report_status:'provisional',synthetic:false,publication_status:'issued_snapshot; consult current Report Index for delivery status'};
+}
+const safeMetric=(m:Report['metrics'][number])=>({id:m.id,label:m.label,value:m.value,unit:m.unit,quality:m.quality,numerator:m.numerator,denominator:m.denominator,prior:m.prior,target:null,note:m.note});
+function operational(report:Report){const value=base(report,'Operational_Performance');value.metrics=report.metrics.filter(m=>!m.id.startsWith('FIN_')).map(safeMetric);value.missing_data=['Paid payroll and scheduled-hour reconciliation','Verified membership lifecycle/MRR and paid class fill','Complete safety/service and founder routine-time records'];return value;}
+function finance(report:Report,cadence:string=report.cadence,financial=report.financial_ledger?.report){
+ if(!financial)throw new DriveFailure('CANONICAL_FINANCE_REPORT_MISSING');
+ const value=base(report,'Financial_Performance',cadence,financial.period),data=aggregateExport(financial);
+ return {...value,source_systems:[...new Set([...value.source_systems as string[],...data.source_systems])],reconciliation_status:data.reconciliation,metrics:data.metrics,revenue_by_stream:data.revenue_by_stream,cash_bridge:data.cash_bridge,cash_forecast:data.forecast,missing_data:data.missing_data,exceptions:data.exceptions};
+}
+function initiativeAggregate(raw:unknown){
+ const r=initiativeSchema.parse(raw);let title=r.hypothesis;
+ if(r.owner)title=title.split(r.owner).join('[responsible person omitted]');
+ title=title.replace(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/g,'[contact omitted]').replace(/\+?\d[\d ().-]{8,}\d/g,'[number omitted]');
+ return {initiative_id:r.id,title,pillar:r.pillar,status:r.status,approval_status:r.approval_status??'unknown',implementation_start:r.start,implementation_end:r.end,baseline:r.baseline,measurement_period:r.comparison,primary_metric:r.primary_metric,recorded_cost_cents:r.cost_cents,actual_verified_cost_cents:null,actual_verified_result:null,evidence_quality:r.evidence_quality,missing_fields:['owner_role','verified_cost','verified_result',...(!r.start?['implementation_date']:[]),...(!r.comparison?['measurement_period']:[])],note:'Recorded costs/statuses are not independently verified costs, causal results or authorization to execute.'};
+}
+export async function deliveryPayloads(admin:SupabaseClient,report:Report):Promise<Payload[]>{
+ const kind=report.report_type;
+ if(kind==='daily_financial'){
+  const values=[finance(report)],closed=shiftDay(dateKey(report.as_of),-1),snapshot=await loadFinanceRevision(admin),mtd={start:periodFor('monthly',closed).start,end:closed};
+  values.push(finance(report,'mtd',financialReport(snapshot.dataset,mtd,report.as_of)));
+  values.push(finance(report,'monthly',financialReport(snapshot.dataset,lastClosedPeriod('monthly',new Date(report.as_of)),report.as_of)));
+  return values;
+ }
+ if(kind==='daily_operational')return [operational(report)];
+ if(kind==='weekly_initiatives'){
+  const result=await admin.from('ceo_initiatives').select('initiative').order('updated_at').limit(501);
+  if(result.error||!result.data||result.data.length>500)throw new DriveFailure('INITIATIVE_SOURCE_INCOMPLETE');
+  return [{...base(report,'Initiative_Tracker','weekly_observation'),initiative_records:result.data.map(r=>initiativeAggregate(r.initiative as Initiative)),registered_record_count:result.data.length,missing_data:result.data.length?['Unconfirmed fields remain null; no causal success or verified costs inferred.']:['Actual initiative register has no records; this does not prove the business has no initiatives.']}];
+ }
+ const name=kind==='weekly_business'?'Weekly_Business_Review':kind==='monthly_business'?'Monthly_Business_Review':kind==='quarterly_business'?'Quarterly_Business_Review':kind==='monthly_expansion'?'Expansion_Readiness':kind==='annual_planning'?'Annual_Strategic_Planning':'Annual_Business_Review';
+ return [operational(report),finance(report),{...base(report,name),metrics:report.metrics.map(safeMetric),unresolved_exception_count:report.exceptions.length,financial_close_status:report.financial_ledger?.report.reconciliation??'unavailable',expansion_conclusion:kind==='monthly_expansion'?'provisional; financial evidence insufficient':undefined}];
+}
+export async function commitPayloads(client:PrivateDriveClient,payloads:Payload[],beforeIndexCommit:()=>Promise<void>){
+ await client.verifyDestination();const current=await client.readText(client.settings.indexId);
+ let index:Index;try{index=JSON.parse(current.text);}catch{throw new DriveFailure('DRIVE_INDEX_INVALID');}
+ if(!index.latest||!Array.isArray(index.history)||typeof index.synthetic!=='boolean')throw new DriveFailure('DRIVE_INDEX_INVALID');
+ if(payloads.some(p=>p.synthetic!==index.synthetic))throw new DriveFailure('SYNTHETIC_ACTUAL_MIXING_DENIED');
+ let changed=false;
+ for(const p of payloads){
+  const sourceHash=digest(p),key=p.report_type+'/'+p.cadence;
+  if(index.history.some(e=>e.source_hash===sourceHash))continue;
+  const stem=`LW_${p.report_type}_${p.cadence}_${p.reporting_period.start}_${p.reporting_period.end}_${sourceHash.slice(0,16)}`;
+  const json=JSON.stringify(p,null,2)+'\n',md=`# ${p.synthetic?'SYNTHETIC — ':''}${p.report_type}\n\n${p.reporting_period.start} ~ ${p.reporting_period.end} · America/New_York\n\nGenerated ${p.generation_timestamp} · ${p.report_classification} / ${p.report_status}\n\nMissing data is not zero. Receipt subtotals are not profit or bank cash.\n\n\`\`\`json\n${json}\`\`\`\n`;
+  const files:FileLink[]=[];
+  for(const [format,mime,text]of [['json','application/json',json],['md','text/markdown',md]] as const){const uploaded=await client.uploadImmutable(stem+'.'+format,mime,text);files.push({format,...uploaded,drive_file_id:uploaded.id,drive_url:uploaded.url});}
+  const entry:Entry={report_type:p.report_type,cadence:p.cadence,period:p.reporting_period,generated_at:p.generation_timestamp,source_hash:sourceHash,classification:p.report_classification,status:p.report_status,synthetic:p.synthetic,publication_status:'published_private_drive',drive_file_url:files.find(f=>f.format==='md')?.url,delivery_verified_at:new Date().toISOString(),delivery_late:typeof p.delivery_deadline_at==='string'?Date.now()>Date.parse(p.delivery_deadline_at):null,files};
+  index.history.push(entry);const old=index.latest[key];
+  if(!old||old.period.end<entry.period.end||(old.period.end===entry.period.end&&old.generated_at<=entry.generated_at))index.latest[key]=entry;
+  changed=true;
+ }
+ if(changed){
+  await beforeIndexCommit();
+  index.publication_status='published_private_drive';index.index_updated_at=new Date().toISOString();index.generation_timestamp=index.index_updated_at;index.data_freshness={index_refreshed_at:index.index_updated_at,expected_closed_business_date:shiftDay(dateKey(new Date()),-1),source_details_in_reports:true};
+  index.publication={state:'published_private_drive',current_writer:'approved_server_publisher',verified_upload_and_readback:true};
+  const markdown=['# '+(index.synthetic?'SYNTHETIC — ':'')+'Report Index','',String(index.index_updated_at)+' · '+(index.synthetic?'synthetic test only':'actual / provisional; missing data is not zero'),'', '| Report | Period | Private files |','|---|---|---|',...Object.entries(index.latest).map(([key,e])=>`| ${key} | ${e.period.start} ~ ${e.period.end} | ${e.files.map(f=>`[${f.format}](${f.url??f.drive_url})`).join(' · ')} |`),'','Historical revisions, source freshness and limitations are retained in the JSON index and each report.'].join('\n');
+  await client.replaceMarkdownIndex(markdown+'\n');
+  await client.replaceIndex(JSON.stringify(index,null,2)+'\n',current.etag,current.text);
+ }
+ return {changed,history_entries:index.history.length};
+}
+export async function publishPendingReports(admin:SupabaseClient,client?:PrivateDriveClient){
+ if(!client&&process.env.CEO_REPORT_DRIVE_ENABLED!=='true')return {enabled:false,published:0};
+ client??=new PrivateDriveClient(driveSettings());
+ const result=await admin.rpc('ceo_pending_publications',{p_limit:10,p_report_version:REPORT_VERSION});
+ if(result.error||!Array.isArray(result.data))throw new DriveFailure('DELIVERY_SNAPSHOT_INVENTORY_INCOMPLETE');
+ const rows=(result.data as Snapshot[]).filter(r=>r.report.report_version===REPORT_VERSION).sort((a,b)=>Number(!a.report.report_type?.startsWith('daily_'))-Number(!b.report.report_type?.startsWith('daily_')));
+ let published=0;
+ for(const row of rows){
+  if(published>=2)break;
+  const key='delivery:'+digest({key:row.run_key,revision:row.revision,report:row.report}),token=randomUUID();
+  const claim=await admin.rpc('ceo_claim_run',{p_key:key,p_token:token,p_force:false});
+  if(claim.error)throw new DriveFailure('DELIVERY_LEASE_UNAVAILABLE');if(!claim.data)continue;
+  try{
+   await commitPayloads(client,await deliveryPayloads(admin,row.report),async()=>{
+    const lease=await admin.from('ceo_report_runs').select('token,status,lease_until').eq('run_key',key).single();
+    if(lease.error||lease.data?.token!==token||lease.data.status!=='running'||Date.parse(lease.data.lease_until)<=Date.now())throw new DriveFailure('DELIVERY_LEASE_EXPIRED');
+    const latest=await admin.from('ceo_report_snapshots').select('revision').eq('run_key',row.run_key).single();
+    if(latest.error||latest.data?.revision!==row.revision)throw new DriveFailure('SOURCE_REPORT_CHANGED',true);
+   });
+   const completed=await admin.rpc('ceo_finish_delivery',{p_key:key,p_token:token,p_source_key:row.run_key,p_source_revision:row.revision});if(completed.error||!completed.data)throw new DriveFailure('DELIVERY_LEASE_EXPIRED');published++;
+  }catch{await admin.rpc('ceo_fail_run',{p_key:key,p_token:token});throw new DriveFailure('PRIVATE_REPORT_DELIVERY_FAILED',true);}
+ }
+ return {enabled:true,published};
+}
