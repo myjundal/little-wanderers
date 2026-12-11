@@ -6,7 +6,13 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 const headers = { 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex' };
 export async function POST(req: Request) {
-  if (!validJobSecret(req.headers.get('authorization'), process.env.CEO_REPORT_CRON_SECRET||process.env.CRON_SECRET)) return Response.json({ ok: false }, { status: 401, headers });
+  const secret=process.env.CEO_REPORT_CRON_SECRET||process.env.CRON_SECRET,authorization=req.headers.get('authorization');
+  if (!validJobSecret(authorization,secret)) {
+    // Private operational diagnosis only: never log the credential, its length, or the request header.
+    const reason=!secret?'not_configured':secret.length<32?'secret_too_short':!authorization?'missing_header':'mismatch';
+    console.warn({event:'executive_cron_auth_denied',reason});
+    return Response.json({ ok: false }, { status: 401, headers });
+  }
   if(process.env.CEO_REPORT_MODE==='staging'){
     if(process.env.CEO_REPORT_STAGING_ENABLED!=='true')return Response.json({ok:false,error:'Staging is disabled.'},{status:503,headers});
     try{return Response.json({ok:true,...await scheduledStagingTest(createAdminSupabaseClient())},{headers});}
