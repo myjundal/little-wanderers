@@ -2,7 +2,7 @@
   "crons": [
     {
       "path": "/api/internal/ceo/tick",
-      "schedule": "* * * * *"
+      "schedule": "*/15 * * * *"
     },
     {
       "path": "/api/party-bookings/reminders",
