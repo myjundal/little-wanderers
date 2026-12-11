@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { alertPendingFailures } from '@/lib/ceo/alerts';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { dateKey, shiftDay } from '@/lib/ceo/dates';
+import { dateKey, shiftDay,validDate } from '@/lib/ceo/dates';
 import { duePackages, REPORT_VERSION } from '@/lib/ceo/calendar';
 import { loadFinanceRevision } from '@/lib/ceo/finance/store';
 import { loadConfig, storedFacts } from '@/lib/ceo/store';
 import { loadEvidence } from '@/lib/ceo/data';
 import { refreshDate, runKey, runReport, parseRunKey } from '@/lib/ceo/jobs';
+import {publishPendingReports} from '@/lib/ceo/delivery';
 /** Hosted invocation; UTC trigger is only a tick. Business due times are Eastern/DST-aware. */
 export async function schedulerTick(admin: SupabaseClient, now: Date) {
   const config = await loadConfig(admin);
@@ -16,10 +17,11 @@ export async function schedulerTick(admin: SupabaseClient, now: Date) {
   if (!lock.data) return { enabled: true, completed: 0, locked: true };
   try {
     const result = await performTick(admin, now);
+    const delivery=await publishPendingReports(admin);
     const finish = await admin.rpc('ceo_finish_tick', { p_token: token });
     if (finish.error || !finish.data) throw new Error('Scheduler lock was lost.');
     await alertPendingFailures(admin);
-    return result;
+    return {...result,delivery};
   } catch {
     await admin.rpc('ceo_fail_run', { p_key: 'scheduler-tick', p_token: token });
     await alertPendingFailures(admin);
@@ -31,11 +33,17 @@ async function performTick(admin: SupabaseClient, now: Date) {
   if (!config.schedules_enabled) return { enabled: false, completed: 0 };
   const due = duePackages(now); if (!due.length) return { enabled: true, completed: 0 };
   const closed = shiftDay(dateKey(now), -1), facts = await storedFacts(admin);
-  // One current day and one rolling correction date per tick bounds provider load.
+  // Current day plus one missing historical date bootstrap due periods without an unbounded provider scan.
   const current = facts.find(f => f.date === closed), dates: string[] = [];
   if (!current || Date.parse(current.generated_at) < Date.parse(`${dateKey(now)}T00:00:00Z`)) dates.push(closed);
+  const floor=process.env.CEO_REPORT_HISTORY_START;
+  if(floor&&validDate(floor)&&floor<=closed){
+    let candidate=floor<shiftDay(closed,-365)?shiftDay(closed,-365):floor;const known=new Set(facts.map(f=>f.date));
+    // Bounded to one year; larger historical imports need an explicit backfill job.
+    for(let i=0;i<366&&candidate<closed;i++,candidate=shiftDay(candidate,1))if(!known.has(candidate)){dates.push(candidate);break;}
+  }
   const correction = facts.filter(f => f.date >= shiftDay(closed, -90) && f.date < closed).sort((a, b) => a.generated_at.localeCompare(b.generated_at))[0];
-  if (correction && Date.parse(correction.generated_at) < now.getTime() - 24 * 3600000) dates.push(correction.date);
+  if (dates.length<2&&correction&&Date.parse(correction.generated_at)<now.getTime()-24*3600000)dates.push(correction.date);
   const evidence = dates.length ? await loadEvidence(admin) : undefined;
   for (const date of dates) await refreshDate(admin, date, evidence);
   const tasks = new Map(due.map(task => [runKey(task.cadence,task.period,task.kind), {cadence:task.cadence,period:task.period,kind:task.kind as import('@/lib/ceo/calendar').PackageKind|undefined}]));
