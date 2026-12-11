@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import WaiverAgreements from './WaiverAgreements';
+import WaiverSubmissionDialog, { type WaiverNotice } from './WaiverSubmissionDialog';
 import { readFamilyDraft, validateGuestWaiver, type ChildDraft } from '@/lib/guest-waiver-form';
 import { formatBirthdateInput } from '@/lib/birthdate';
 import { WAIVER_VERSION, WAIVER_TITLE, WAIVER_PARAGRAPHS, WAIVER_SIGNATURE_TEXT, getWaiverConsent } from '@/lib/waiver-content';
@@ -20,6 +21,7 @@ export default function GuestWaiverForm() {
   const [email, setEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState<WaiverNotice | null>(null);
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [phone, setPhone] = useState('');
@@ -77,7 +79,10 @@ export default function GuestWaiverForm() {
     setReady(true);
     let active = true;
     if (restored) void post({ mode: 'submission_status', submission_id: id, party_id: partyId || null }).then(result => {
-      if (active && submissionId.current === id && result.completed) { clearDraft(); setComplete(true); setExpiresAt(result.expires_at); }
+      if (active && submissionId.current === id && result.completed === true) {
+        clearDraft(); setComplete(true); setExpiresAt(result.expires_at);
+        setNotice({ kind: 'success', message: 'Your signed family waiver is saved. You do not need to submit it again. Tell the front desk your name or email.' });
+      }
     }).catch(() => { /* A retry uses the same id and cannot create a duplicate waiver. */ });
     return () => { active = false; };
   }, []);
@@ -90,12 +95,14 @@ export default function GuestWaiverForm() {
         expires: draftExpires.current, family: { email, firstName, lastName, phone, children } }));
     } catch { setDraftNotice('This browser could not save your unfinished details. Keep this tab open until you submit.'); }
   }, [ready, saveDraft, complete, email, firstName, lastName, phone, children]);
-  useEffect(() => { if (validationAttempt) summary.current?.focus(); }, [validationAttempt]);
+  useEffect(() => { if (validationAttempt && !notice) summary.current?.focus(); }, [validationAttempt, notice]);
 
   async function sign(event: React.FormEvent) {
     event.preventDefault();
     if (!ready || saving.current) return;
-    if (validateGuestWaiver({ ...family, agreed, photo, signature }).length) {
+    const missing = validateGuestWaiver({ ...family, agreed, photo, signature });
+    if (missing.length) {
+      setNotice({ kind: 'incomplete', message: 'Your waiver has not been submitted. Please complete the following items, then sign and submit again.', details: missing.map(issue => issue.message) });
       setValidationAttempt(value => value + 1); return;
     }
     saving.current = true; setBusy(true); setError('');
@@ -103,8 +110,16 @@ export default function GuestWaiverForm() {
       const result = await post({ mode: 'submit', submission_id: submissionId.current, email, party_id: party || null, version: WAIVER_VERSION,
         first_name: firstName, last_name: lastName, phone, children, signature,
         ...getWaiverConsent(agreed), photo_consent: photo === 'yes' ? true : photo === 'no' ? false : null });
+      if (result.completed !== true) throw new Error('We could not confirm your waiver was saved. Please try submitting again or ask the front desk for help.');
       clearDraft(); setSaveDraft(false); setComplete(true); setExpiresAt(result.expires_at); window.scrollTo({ top: 0, behavior: 'smooth' });
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to save your waiver.'); }
+      setNotice({ kind: 'success', message: party
+        ? 'Your signed party waiver is saved. You are all done—no need to submit it again. Tell the front desk your name or email when you arrive.'
+        : 'Your signed family waiver is saved. You are all done—no need to submit it again. Tell the front desk your name or email when you arrive.' });
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Unable to save your waiver.';
+      setError(message);
+      setNotice({ kind: 'error', message: 'We could not confirm your waiver was saved. Your entries are still here. Please try submitting again or ask the front desk for help.', details: [message] });
+    }
     finally { saving.current = false; setBusy(false); }
   }
   async function resetGuest() {
@@ -122,6 +137,7 @@ export default function GuestWaiverForm() {
   }
 
   return <main className={styles.main}>
+    <WaiverSubmissionDialog notice={notice} onDismiss={() => setNotice(null)} />
     <p className={styles.eyebrow}>LITTLE WANDERERS</p>
     <h1>Family waiver</h1>
     <p>A parent or legal guardian can sign here. <strong>No account or membership is needed.</strong></p>
