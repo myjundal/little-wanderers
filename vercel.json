@@ -1,6 +1,10 @@
 {
   "crons": [
     {
+      "path": "/api/internal/ceo/tick",
+      "schedule": "*/15 * * * *"
+    },
+    {
       "path": "/api/party-bookings/reminders",
       "schedule": "0 14 * * *"
     }
