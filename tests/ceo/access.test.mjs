@@ -25,6 +25,17 @@ test('retired manual financial inputs cannot silently bypass the canonical ledge
 test('scheduler requires a dedicated strong bearer token and all activation switches',async()=>{
  const secret='synthetic-32-character-reporting-secret';const {load}=loadSquareModules({env:{CEO_REPORT_CRON_SECRET:secret}});const route=load('src/app/api/internal/ceo/tick/route.ts');let r=await route.POST(new Request('https://example.test/api/internal/ceo/tick',{method:'POST'}));assert.equal(r.status,401);r=await route.POST(new Request('https://example.test/api/internal/ceo/tick',{method:'POST',headers:{authorization:'Bearer '+secret}}));assert.equal(r.status,503);
 });
+test('GET cron authentication diagnoses missing, weak and mismatched configuration without exposing secrets or invoking jobs',async t=>{
+ const warnings=[];t.mock.method(console,'warn',entry=>warnings.push(entry));let invoked=0;
+ const strong='synthetic-strong-cron-secret-at-least-32';
+ const cases=[{env:{},reason:'not_configured'},{env:{CRON_SECRET:'synthetic-short'},header:'Bearer synthetic-short',reason:'secret_too_short'},{env:{CRON_SECRET:strong},reason:'missing_header'},{env:{CRON_SECRET:strong},header:'Bearer synthetic-wrong-secret',reason:'mismatch'}];
+ for(const c of cases){
+  const {load}=loadSquareModules({env:{CEO_REPORT_MODE:'staging',CEO_REPORT_STAGING_ENABLED:'true',...c.env},mocks:{'@/lib/supabase/admin':{createAdminSupabaseClient(){invoked++;throw Error('Must not access sources');}},'@/lib/ceo/scheduler':{schedulerTick(){invoked++;}},'@/lib/ceo/staging':{scheduledStagingTest(){invoked++;}}}});
+  const response=await load('src/app/api/internal/ceo/tick/route.ts').GET(new Request('https://example.test/api/internal/ceo/tick',{headers:c.header?{authorization:c.header}:{}}));
+  assert.equal(response.status,401);assert.equal(await response.text(),'{"ok":false}');assert.equal(warnings.at(-1).reason,c.reason);
+ }
+ assert.equal(invoked,0);assert.ok(warnings.every(w=>Object.keys(w).sort().join(',')==='event,reason'));assert.ok(!JSON.stringify(warnings).includes(strong));
+});
 test('failure alerts contain only private dashboard link, no metrics or raw error payloads',()=>{
  const {load}=loadSquareModules();const {failureAlert}=load('src/lib/ceo/alerts.ts');const alert=failureAlert('owner@example.test','https://example.test','synthetic');assert.match(alert.html,/https:\/\/example.test\/staff\/ceo/);assert.ok(!/household|customer|secret|revenue|\$/.test(alert.html));assert.throws(()=>failureAlert('owner@example.test','http://example.test','synthetic'));
 });
