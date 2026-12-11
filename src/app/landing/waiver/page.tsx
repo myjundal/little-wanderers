@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import WaiverAgreements from '@/components/waivers/WaiverAgreements';
+import WaiverSubmissionDialog, { type WaiverNotice } from '@/components/waivers/WaiverSubmissionDialog';
 import { WAIVER_VERSION, WAIVER_TITLE, WAIVER_PARAGRAPHS, WAIVER_SIGNATURE_TEXT, getWaiverConsent } from '@/lib/waiver-content';
 import type { WaiverStatusDetails } from '@/lib/waivers';
 import styles from './waiver.module.css';
@@ -22,6 +23,7 @@ export default function WaiverPage() {
   }, []);
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState<WaiverNotice | null>(null);
   const [saving, setSaving] = useState(false);
   const [renew, setRenew] = useState(false);
   const [agreed, setAgreed] = useState(false);
@@ -35,14 +37,27 @@ export default function WaiverPage() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
       setData(result);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to load your waiver.'); }
+      if (result.waiver.status !== 'completed') setNotice({ kind: 'incomplete', message: 'Your family waiver still needs to be completed. Please review the waiver, choose your photo preference, and sign before your visit.' });
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Unable to load your waiver.';
+      setError(message); setNotice({ kind: 'error', message: 'We could not check your family waiver. Please try again or ask the front desk for help.', details: [message] });
+    }
   }
   useEffect(() => { void load(); }, []);
 
   async function sign(event: React.FormEvent) {
     event.preventDefault();
     if (!data || saving) return;
-    if (!agreed || !['yes', 'no'].includes(photo)) { setError('Please agree to all statements and choose Yes or No for photo permission.'); return; }
+    const missing = [
+      ...(!agreed ? ['Please review and agree to all waiver statements.'] : []),
+      ...(!['yes', 'no'].includes(photo) ? ['Choose Yes or No for photo permission.'] : []),
+      ...(signature.trim().length < 2 || signature.trim().length > 150 ? ['Enter your full legal name as your signature (2–150 characters).'] : []),
+    ];
+    if (missing.length) {
+      setError(missing.join(' '));
+      setNotice({ kind: 'incomplete', message: 'Your waiver has not been submitted. Complete these items, then sign and submit again.', details: missing });
+      return;
+    }
     setSaving(true); setError('');
     try {
       const response = await fetch('/api/waivers', {
@@ -51,13 +66,19 @@ export default function WaiverPage() {
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
+      if (result.waiver?.status !== 'completed') throw new Error('Your waiver is not marked complete. Please try again or ask the front desk.');
       setData({ ...data, waiver: result.waiver }); setRenew(false); setAgreed(false); setPhoto(''); setSignature('');
       window.scrollTo({ top: 0, behavior: 'smooth' });
-    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Unable to save your waiver.'); }
+      setNotice({ kind: 'success', message: 'Your signed family waiver is saved. You are all done—no need to submit it again. Your confirmation will stay on this page.' });
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : 'Unable to save your waiver.';
+      setError(message); setNotice({ kind: 'error', message: 'We could not confirm your waiver was saved. Your entries are still here. Please try submitting again or ask the front desk for help.', details: [message] });
+    }
     finally { setSaving(false); }
   }
 
   return <main className={styles.main}>
+    <WaiverSubmissionDialog notice={notice} onDismiss={() => setNotice(null)} />
     <Link href={returnTo}>{returnTo === '/landing' ? '← My dashboard' : '← My reservations'}</Link>
     {reservation && <p>Your visit is reserved. {data?.waiver.status === 'completed' ? 'Your family waiver is complete.' : 'Complete your waiver before arrival.'} <Link href={returnTo}>View my reservation</Link></p>}
     <h1>Family waiver</h1>
@@ -75,7 +96,7 @@ export default function WaiverPage() {
         {data.children.length ? <ul>{data.children.map(child => <li key={child.id}>{child.first_name} {child.last_name}{child.birthdate && ` · Born ${child.birthdate}`}</li>)}</ul> : <p>Add your children before signing.</p>}
         <Link href="/landing/people">Update My Info/People</Link>
       </section>
-      {!data.can_sign ? <p>A parent or legal guardian with caregiver access must sign this waiver from their account.</p> : data.children.length > 0 && <form onSubmit={sign}>
+      {!data.can_sign ? <p>A parent or legal guardian with caregiver access must sign this waiver from their account.</p> : data.children.length > 0 && <form onSubmit={sign} noValidate>
         <section className={styles.card}>
           <h2>{WAIVER_TITLE}</h2>
           {WAIVER_PARAGRAPHS.map(paragraph => <p key={paragraph}>{paragraph}</p>)}
