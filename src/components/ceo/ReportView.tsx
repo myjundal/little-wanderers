@@ -24,7 +24,7 @@ export default function ReportView({ report }: { report: Report }) {
 
     <section aria-label="핵심 실적">
       <div className={styles.sectionHeading}><h2>{view.partial ? '확보된 날짜의 부분 실적' : '핵심 실적'}</h2><span>{view.partial ? `${coverage.available_days}일 기준 · 전체 기간 합계 아님` : '방문과 확인된 결제 수납 기준'}</span></div>
-      {zeroSubtotal ? <div className={styles.emptyState}><strong>확보된 날짜의 확인된 방문·수납 소계는 0입니다.</strong><p>{capturedRange} 중 {coverage.available_days}일 기준입니다. 나머지 {coverage.expected_days - coverage.available_days}일은 집계 중이므로 전체 기간 실적으로 판단할 수 없습니다.</p><details><summary>확보일의 0건·$0 부분 합계 보기</summary>{cards}</details></div> : view.cards.length > 0 ? cards : <div className={styles.emptyState}><strong>이 기간의 일별 집계를 준비하고 있습니다.</strong><p>아직 기간 실적을 표시할 수 없습니다. 방문 0건이나 수납 $0을 뜻하지 않습니다.</p></div>}
+      {zeroSubtotal ? <div className={styles.emptyState}><strong>확보된 날짜의 핵심 지표 부분 합계는 모두 0입니다.</strong><p>{capturedRange} 중 {coverage.available_days}일 기준입니다. 나머지 {coverage.expected_days - coverage.available_days}일은 집계 중이므로 전체 기간 실적으로 판단할 수 없습니다.</p><details><summary>확보일의 0건·$0 부분 합계 보기</summary>{cards}</details></div> : view.cards.length > 0 ? cards : <div className={styles.emptyState}><strong>이 기간의 일별 집계를 준비하고 있습니다.</strong><p>아직 기간 실적을 표시할 수 없습니다. 방문 0건이나 수납 $0을 뜻하지 않습니다.</p></div>}
       {view.partial && !zeroSubtotal && <p className={styles.contextNote}>{capturedRange ? `${capturedRange} 중 ` : ''}{coverage.available_days}일 / 전체 {coverage.expected_days}일을 확보했습니다. 누락된 날짜를 0으로 채우거나 전체 기간으로 추정하지 않습니다.</p>}
       <p className={styles.contextNote}>{view.receiptReview ? '결제 대사가 남아 있어 수납액은 확인된 부분의 잠정 소계입니다. ' : ''}수납액은 발생주의 매출·이익·은행 잔액과 다릅니다.</p>
     </section>
