@@ -83,7 +83,7 @@ export type SquareInvoice = {
   subscription_id?: string;
   status?: string;
   public_url?: string;
-  primary_recipient?: { customer_id?: string };
+  primary_recipient?: { customer_id?: string; email_address?: string };
   payment_requests?: Array<{
     request_type?: string;
     computed_amount_money?: SquareMoney;

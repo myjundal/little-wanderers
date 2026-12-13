@@ -1,0 +1,9 @@
+# Admission email invoices
+
+On Staff Check-in, select a family and the visit date. **Email admission invoice** shows the existing child admissions and the server-calculated total. Review the email and unpaid status, then send. Staff can invoice today's recorded admissions; owner/admin access is required for earlier dates. A separate Square Dashboard login is unnecessary: the server uses the existing Square connection, and Square sends the hosted card-payment invoice.
+
+Apply `db/migrations/20261213_admission_email_invoices.sql` before deploying the route. It freezes one complete family/day using the same database lock and sale ledger as counter payments. The existing service-role boundary is preserved; authenticated clients cannot execute its payment functions directly. No new provider credentials or environment variables are needed.
+
+The invoice preserves the recorded service date and fees. Membership, prepayment, credit or age-pricing conflicts block collection for review. A current POS checkout blocks invoice creation. Repeated requests resume the same frozen order/invoice, including after a publication timeout; changing recipient after creation is blocked. Native POS recovery cannot release a payable email invoice. Existing invoices are opened rather than resent. Canceled/refunded invoices require owner review before any further collection.
+
+The invoice accepts customer-entered card payments only, with no automatic card charge, stored card, tipping or reminders. Signed Square invoice/payment webhooks retrieve fresh provider evidence and use the existing atomic receipt fulfillment to mark only the original check-ins paid. Payment received later retains its actual receipt date; service revenue stays on the original visit date. Staff can also refresh the invoice to reconcile a delayed webhook.
