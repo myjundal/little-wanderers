@@ -9,6 +9,7 @@ import { admissionDate, admissionTime, stayLabel, stayMinutes } from '@/lib/admi
 import { admissionPaymentLabel, reservationAdmissionLabel } from '@/lib/admission-payment-status';
 import AdmissionStayStatistics from '@/components/staff/AdmissionStayStatistics';
 import AdmissionHelp from '@/components/staff/AdmissionHelp';
+import AdmissionEmailInvoice from '@/components/staff/AdmissionEmailInvoice';
 import { admissionCheckedOut, admissionGroups, squarePosCallback, readPendingAdmissionPos, PENDING_ADMISSION_POS_KEY, type AdmissionVisit, type PendingAdmissionPos } from '@/lib/admission-pos-ui';
 import styles from './checkin.module.css';
 
@@ -58,7 +59,7 @@ export default function StaffCheckinPage() {
   const cashBusy = useRef(false);
   const [launchUrl, setLaunchUrl] = useState('');
   const [needsVerification, setNeedsVerification] = useState(false);
-  const [pendingSales,setPendingSales]=useState<Array<{id:string;checkin_ids:string[];cash?:boolean}>>([]);
+  const [pendingSales,setPendingSales]=useState<Array<{id:string;checkin_ids:string[];cash?:boolean;invoice?:boolean}>>([]);
   const [recoveryConfirmed,setRecoveryConfirmed]=useState(false);
   const checkinBusy = useRef(false);
   const familyRequest = useRef(0);
@@ -527,7 +528,7 @@ export default function StaffCheckinPage() {
         <label><span className={styles.dateCaption}>Visit date · Eastern</span><input type="date" aria-label="Check-in date" value={deskDate} disabled={locked} onChange={event => { if (event.target.value) selectDeskDate(event.target.value); }} /></label>
         <button type="button" aria-label="Next day" disabled={locked} onClick={() => shiftDeskDate(1)}>›</button>
       </div>
-      {!isToday && <p className={styles.boardNote}>Viewing {dateLabel(`${deskDate}T12:00:00Z`)}. Check-in status is for this date. Return to today to check in or collect payment.</p>}
+      {!isToday && <p className={styles.boardNote}>Viewing {dateLabel(`${deskDate}T12:00:00Z`)}. Check-in status is for this date. Past visits can be reviewed and invoiced below. Return to today for check-in or counter payment.</p>}
       {deskError && <p role="alert">{deskError}</p>}
       {deskLoading ? <p role="status">Loading families…</p> : <>
         {truncated && <p>Many matches found. Enter a more specific name or email to narrow the list.</p>}
@@ -592,13 +593,15 @@ export default function StaffCheckinPage() {
         <p><a href="#admission-help">Already paid directly in Square? Connect the receipt below.</a></p>
       </> : !loading && <p>{paymentUnverified ? 'Square payment needs verification. Do not collect again; refresh payment status or check its receipt.' : familyVisits.length ? 'No admission payment due for this family. Paid visits, members and prepaid visitors are already accounted for.' : 'Check in a family to see their total here.'}</p>}
       {pendingSale?.cash && <p><button type="button" style={button} disabled={busy || loading || !isToday} onClick={() => void recordCash()}>Retry cash recording</button></p>}
-      {pendingSale && !pendingSale.cash && <aside style={{ marginTop: 20, padding: 16, background: '#fff1d8', borderRadius: 12 }}><h3>Square checkout needs review</h3><p>If Square was cancelled, did not open, or did not return a receipt, check Transactions on this iPad first. Wait at least one minute after the launch. Never reset while a payment is pending or saved offline.</p><label><input type="checkbox" checked={recoveryConfirmed} disabled={busy} onChange={event => setRecoveryConfirmed(event.target.checked)} /> I checked Square: this checkout is closed, with no completed, pending or offline payment.</label><p><button disabled={busy || !recoveryConfirmed} onClick={() => void recoverPayment()}>Reconcile Square and reset unpaid checkout</button></p><p>The server checks Square too. If it finds a completed matching payment, it records payment instead of starting another charge.</p></aside>}
+      {pendingSale?.invoice && <p role="status">An email invoice is already open for this admission. Use the invoice status below; do not collect a second payment.</p>}
+      {pendingSale && !pendingSale.cash && !pendingSale.invoice && <aside style={{ marginTop: 20, padding: 16, background: '#fff1d8', borderRadius: 12 }}><h3>Square checkout needs review</h3><p>If Square was cancelled, did not open, or did not return a receipt, check Transactions on this iPad first. Wait at least one minute after the launch. Never reset while a payment is pending or saved offline.</p><label><input type="checkbox" checked={recoveryConfirmed} disabled={busy} onChange={event => setRecoveryConfirmed(event.target.checked)} /> I checked Square: this checkout is closed, with no completed, pending or offline payment.</label><p><button disabled={busy || !recoveryConfirmed} onClick={() => void recoverPayment()}>Reconcile Square and reset unpaid checkout</button></p><p>The server checks Square too. If it finds a completed matching payment, it records payment instead of starting another charge.</p></aside>}
       {launchUrl && <p><a href={launchUrl} style={{ fontWeight: 700 }}>Open Square{selected ? ` — ${money(selected.total)}` : ''}</a>. Use the same payment; do not start a separate sale.</p>}
       {!!activeFamily && <p><button type="button" style={button} disabled={busy || checkingIn || loading || !!checkingOut} onClick={() => void confirmPayment()}>{busy ? 'Checking payment…' : 'Payment confirmed'}</button></p>}
       <p>Confirm after payment in Square. We check the saved receipt and connect matching family records.</p>
       {confirmationMessage && <p role="status" aria-live="polite">{confirmationMessage}</p>}
       <p><button disabled={busy || checkingIn} onClick={() => void resumePayments()}>Refresh payment status</button></p>
     </section>}
+    {family && <AdmissionEmailInvoice familyId={family.id} date={deskDate} disabled={busy || loading || checkingIn || !!checkingOut || !!completion} onUpdated={() => { void refreshPayments(); setDeskRefresh(value => value + 1); }} />}
     <AdmissionHelp family={family} date={deskDate} disabled={busy || loading || checkingIn || !!checkingOut || !!completion} onOpenFamily={id => { void openFamily(id); }} onUpdated={() => {
       void refreshPayments(); setDeskRefresh(value => value + 1); if (family) void openFamily(family.id, true);
     }} />

@@ -15,6 +15,7 @@ import { getLatestHouseholdIdForUser } from '@/lib/households';
 import { syncFoundingSubscription } from '@/lib/founding-square';
 import { waitUntil } from '@vercel/functions';
 import { sendDueMembershipNotifications } from '@/lib/membership-notifications';
+import { reconcileAdmissionEmailInvoice } from '@/lib/admission-email-invoices';
 import { verifyAdmissionPos, type PosSale } from '@/lib/square-admission-pos';
 import { squareRequest, type SquareOrder } from '@/lib/square-client';
 import { reconcileClassCheckout, type ClassCheckout } from '@/lib/class-checkout';
@@ -64,6 +65,17 @@ export async function POST(req: NextRequest) {
     }
     return new Response('Gift card activity received', { status: 200 });
   }
+  const admissionInvoiceOrder = payload?.data?.object?.invoice?.order_id;
+  if (eventType.startsWith('invoice.') && typeof admissionInvoiceOrder === 'string') {
+    const sale = await supa.from('admission_pos_sales').select('*').eq('environment',squareEnvironment()).eq('order_id',admissionInvoiceOrder).maybeSingle();
+    if (sale.error) return new Response('Admission invoice lookup pending',{status:503});
+    if (sale.data) {
+      try {
+        const invoice = await reconcileAdmissionEmailInvoice(supa,sale.data as PosSale);
+        if (invoice) return new Response('Admission invoice verified',{status:200});
+      } catch { return new Response('Admission invoice verification pending',{status:503}); }
+    }
+  }
   const partyInvoiceId = payload?.data?.object?.invoice?.id;
   if (typeof partyInvoiceId === 'string' && eventType.startsWith('invoice.')) {
     const party = await supa.from('party_bookings').select('*').eq('square_environment', squareEnvironment()).eq('square_invoice_id', partyInvoiceId).maybeSingle();
@@ -100,7 +112,13 @@ export async function POST(req: NextRequest) {
           .eq('id', match[1]).eq('environment', squareEnvironment()).maybeSingle();
         if (error) throw error;
         if (sale) {
-          try { await verifyAdmissionPos(supa, sale as PosSale, posPayment.order_id); }
+          try {
+            if (sale.order_id===posPayment.order_id) {
+              const invoice = await reconcileAdmissionEmailInvoice(supa,sale as PosSale);
+              if (invoice) return new Response('Admission invoice verified',{status:200});
+            }
+            await verifyAdmissionPos(supa, sale as PosSale, posPayment.order_id);
+          }
           catch (error) {
             // Staff can replace the launched admission item with a membership in Square.
             // The provider-verified catalog receipt then covers entry instead.

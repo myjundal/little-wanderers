@@ -59,6 +59,9 @@ export async function GET(req: Request) {
     recorded = latest.data;
   }
   const openSales = relevant.filter(sale=>sale.launched_at && settled.get(sale.id)!=='paid');
+  const invoiceEvents = relevant.length ? await c.admin.from('membership_events').select('id').eq('action','admission_email_invoice').in('id',relevant.map(sale=>sale.id)) : {data:[],error:null};
+  if (invoiceEvents.error) return Response.json({ok:false,error:'Unable to verify admission invoices.'},{status:503});
+  const invoiceSales = new Set((invoiceEvents.data ?? []).map(row=>row.id));
   const frozen = new Set<string>(openSales.flatMap(sale=>sale.checkin_ids ?? []));
   const withFamilies = recorded.map(row=>({...row,household_id:(people ?? []).find(person=>person.id===row.person_id)?.household_id ?? null}));
   let prepaid;
@@ -104,7 +107,7 @@ export async function GET(req: Request) {
       household_name: (households ?? []).find(family => family.id === person?.household_id)?.name ?? 'Visiting family',
       name: [person?.first_name, person?.last_name].filter(Boolean).join(' ') || 'Visitor' };
   });
-  return Response.json({ ok: true, date: today, enabled: !historical && paymentFlowEnabled('admission_pos'), visits, settled_count:[...settled.values()].filter(status=>status==='paid').length, pending_sales:(openSales??[]).map(sale=>({...sale,cash:sale.order_id===`cash:${sale.id}`})).filter(sale=>sale.created_by_user_id===c.user.id && sale.checkin_ids?.some((id: string)=>priced.some(v=>v.id===id && ['due','pending','review'].includes(v.payment_status)))) }, { headers: { 'cache-control': 'no-store' } });
+  return Response.json({ ok: true, date: today, enabled: !historical && paymentFlowEnabled('admission_pos'), visits, settled_count:[...settled.values()].filter(status=>status==='paid').length, pending_sales:(openSales??[]).map(sale=>({...sale,cash:sale.order_id===`cash:${sale.id}`,invoice:invoiceSales.has(sale.id)})).filter(sale=>sale.created_by_user_id===c.user.id && sale.checkin_ids?.some((id: string)=>priced.some(v=>v.id===id && ['due','pending','review'].includes(v.payment_status)))) }, { headers: { 'cache-control': 'no-store' } });
 }
 
 export async function POST(req: Request) {
