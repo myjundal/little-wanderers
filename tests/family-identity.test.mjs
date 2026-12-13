@@ -198,3 +198,65 @@ test('multiple matching staff intakes remain separate and registration never rec
   await reconcileWalkInRegistration(admin, target);
   assert.equal(db.waivers[0].household_id, source); assert.equal(admin.writes.length, 0);
 });
+
+function phoneAccountFixture(user = { phone: '18605551234', phone_confirmed_at: '2026-11-11T14:00:00Z' }) {
+  const f = fixture();
+  Object.assign(f.db.households[0], { email: null, phone: null });
+  f.admin = memoryAdmin(f.db, { user });
+  return f;
+}
+
+test('confirmed caregiver Auth phone links a guest waiver despite blank household contacts and preserves unsigned siblings', async () => {
+  const { db, admin, snapshot } = phoneAccountFixture();
+  db.people.push({ id: 'unsigned-sibling', household_id: target, role: 'child', first_name: 'Taylor', birthdate: '2026-08-31' });
+  db.open_play_reservations.push({ id: 'booking', household_id: target, child_ids: ['child'], amount_cents: 1600, payment_status: 'due' });
+  const people = structuredClone(db.people), members = structuredClone(db.household_members), bookings = structuredClone(db.open_play_reservations);
+  db.waivers[0].phone = '(860) 555-1234';
+  const plan = await reconcileGuestWaiverFamily(admin, 'waiver', false);
+  assert.equal(plan.status, 'match'); assert.equal(plan.household_id, target); assert.equal(admin.writes.length, 0);
+  assert.equal((await reconcileGuestWaiverFamily(admin, 'waiver')).status, 'linked');
+  assert.equal(db.waivers[0].household_id, target);
+  assert.deepEqual(db.waivers[0].covered_person_ids, ['child']);
+  assert.deepEqual(db.waivers[0].agreement_snapshot.children, snapshot.children);
+  assert.deepEqual(db.people, people); assert.deepEqual(db.household_members, members); assert.deepEqual(db.open_play_reservations, bookings);
+  assert.equal(db.households[0].phone, null); assert.equal(db.households[0].email, null);
+  assert.equal(db.staff_family_search_aliases[0].canonical_household_id, target);
+  assert.equal((await reconcileGuestWaiverFamily(admin, 'waiver')).status, 'linked');
+});
+
+test('unconfirmed, absent, mismatched and metadata-only Auth phones do not match blank household contacts', async () => {
+  for (const user of [
+    { phone: '18605551234' },
+    { phone_confirmed_at: '2020-01-01' },
+    { phone: '18605559999', phone_confirmed_at: '2020-01-01' },
+    { user_metadata: { phone: '18605551234', phone_verified: true } },
+    { phone: '', phone_confirmed_at: '2020-01-01', email: '', email_confirmed_at: '2020-01-01' },
+  ]) {
+    const { db, admin } = phoneAccountFixture(user);
+    assert.equal((await reconcileGuestWaiverFamily(admin, 'waiver')).status, 'review');
+    assert.equal(db.waivers[0].household_id, source); assert.equal(admin.writes.length, 0);
+  }
+});
+
+test('verified phone matching still rejects guardian/birthday conflicts, duplicate children, missing birthdays and ordinary members', async () => {
+  for (const change of [
+    db => { db.people.find(p => p.id === 'adult').first_name = 'Someone'; },
+    db => { db.people.find(p => p.id === 'child').birthdate = '2024-01-01'; },
+    db => { db.people.push({ ...db.people.find(p => p.id === 'child'), id: 'duplicate' }); },
+    db => { Object.assign(db.people.find(p => p.id === 'child'), { last_name: 'Example', birthdate: null }); },
+    db => { db.household_members[0].role = 'member'; },
+  ]) {
+    const { db, admin } = phoneAccountFixture(); change(db);
+    assert.equal((await reconcileGuestWaiverFamily(admin, 'waiver')).status, 'review');
+    assert.equal(admin.writes.length, 0);
+  }
+});
+
+test('multiple established families with matching verified phones remain review-only', async () => {
+  const { db, admin } = phoneAccountFixture();
+  db.households.push({ ...db.households[0], id: 'other' });
+  db.people.push({ ...adult, id: 'other-adult', household_id: 'other' }, { ...child, id: 'other-child', household_id: 'other' });
+  db.household_members.push({ household_id: 'other', user_id: 'user', role: 'caregiver' });
+  assert.equal((await reconcileGuestWaiverFamily(admin, 'waiver')).status, 'review');
+  assert.equal(admin.writes.length, 0);
+});
