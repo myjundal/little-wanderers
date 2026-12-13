@@ -1,36 +1,41 @@
-import type { Report, Metric } from '@/lib/ceo/contracts';
+import type { Report } from '@/lib/ceo/contracts';
+import { formatValue, metricLabel, reportSummary } from '@/lib/ceo/presentation';
 import styles from './ceo.module.css';
-export function formatValue(value: number | null, unit: Metric['unit']) {
-  if (value === null) return 'Unavailable';
-  if (unit.startsWith('cents')) return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 }).format(value / 100);
-  return `${new Intl.NumberFormat('en-US', { maximumFractionDigits: unit === 'count' ? 1 : 2 }).format(value)}${unit === 'percent' ? '%' : unit === 'hours' ? ' hr' : ''}`;
-}
-const topIds = ['FIN_NET_REV', 'FIN_OP_PROFIT', 'FIN_CASH', 'FIN_RUNWAY', 'VISITS_PAID', 'ACQ_NEW_HH', 'RET_PAID_30', 'MEM_ACTIVE', 'MEM_MRR', 'PARTY_PIPELINE_30', 'CAFE_PER_HH', 'CLASS_FILL', 'OPS_LABOR', 'OPS_OWNER'];
-const dailyCards = [
-  ['VISITS_HH', '일반 놀이 방문 가구 수'],
-  ['VISITS_PAID', '결제 확인된 비회원 방문 가구 수'],
-  ['ACQ_NEW_HH', '처음 방문한 일반 놀이 가구 수'],
-  ['RECEIPTS_ADMISSION', '입장 결제 수납액'],
-  ['RECEIPTS_CAFE', '카페 결제 수납액'],
-  ['VISITS_UNKNOWN', '결제 구분 확인이 필요한 방문 가구 수'],
-] as const;
+export { formatValue } from '@/lib/ceo/presentation';
+
+const quality = { confirmed: '확인', provisional: '잠정', unavailable: '자료 확인 중' };
+function time(value: string) { return new Intl.DateTimeFormat('ko-KR', { timeZone: 'America/New_York', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(value)); }
 export default function ReportView({ report }: { report: Report }) {
-  const isDaily = report.cadence === 'daily';
-  const hero = isDaily
-    ? dailyCards.map(([id, label]) => ({ id, label, metric: report.metrics.find(m => m.id === id) }))
-    : report.metrics.filter(m => topIds.includes(m.id)).map(m => ({ id: m.id, label: m.label, metric: m }));
-  const missingDays = report.coverage.expected_days - report.coverage.available_days;
-  return <>
-    <div className={styles.row}><span className={styles.badge}>{report.completeness === 'finalized' ? '검증 완료' : '잠정 · 검증 미완료'}</span><span>보고 기간: {report.period.start} – {report.period.end}</span><span className={styles.subtle}>{report.location} · America/New_York</span></div>
-    {missingDays > 0 && <section className={styles.warning} role="status" aria-label="집계 준비 상태"><strong>{report.coverage.available_days === 0 ? '집계 준비 중 — 이 기간의 일별 집계가 아직 없습니다.' : '일부 날짜의 집계가 누락되어 있습니다.'}</strong><p>완료 {report.coverage.available_days}일 / 필요 {report.coverage.expected_days}일. 방문·결제 수납 실적을 완성된 보고서로 판단할 수 없습니다. 미집계는 방문 0건이나 매출 $0을 뜻하지 않습니다.</p></section>}
-    {report.metrics.some(m => m.value !== null && (m.id === 'ACQ_VERIFIED' || m.id.startsWith('PARTY_PIPELINE_'))) && <p className={styles.subtle}>가입 계정 수는 방문 가구 수와 다릅니다. 향후 파티 예약 건수는 이 보고 기간의 방문·매출 실적이 아닙니다.</p>}
-    <p className={styles.subtle}>As of {report.as_of} · {report.coverage.available_days}/{report.coverage.expected_days} daily snapshots · Definition {report.version}</p>
-    <div className={styles.warning}>{report.exceptions.length} open data or operational exceptions. Receipt figures and accounting revenue use separate definitions. Missing data is shown as unavailable.</div>
-    <section className={styles.grid} aria-label="Executive scorecard">{hero.map(({ id, label, metric: m }) => <article key={id} className={styles.kpi}><h3>{label}</h3><div className={styles.value}>{m ? formatValue(m.value, m.unit) : '집계 대기'}</div><span className={styles.badge}>{m?.quality ?? '자료 미집계'}</span>{m && <details><summary>Definition and evidence</summary><p className={styles.subtle}>{m.note}</p>{m.denominator !== undefined && <p>{m.numerator}/{m.denominator}</p>}</details>}</article>)}</section>
-    <section className={styles.panel}><h2>Review and decisions</h2>{report.changes.length ? <ul>{report.changes.map(c => <li key={c}>{c}</li>)}</ul> : <p className={styles.subtle}>Comparable complete evidence is not available for a change analysis.</p>}<ul>{report.decisions.map(d => <li key={d}>{d}</li>)}</ul><h3>Next actions</h3><ul>{report.actions.map(a => <li key={a}>{a}</li>)}</ul></section>
-    <section className={styles.panel}><h2>Metric detail</h2><p className={styles.subtle}>Prior: {report.cadence === 'weekly' ? 'average of four complete preceding weeks' : 'previous comparable closed period'}. Targets appear only after private approval. Cash forecast is the end of week 13.</p><div className={styles.scroll}><table className={styles.table}><thead><tr><th>Metric</th><th>Actual</th><th>Target</th><th>Prior</th><th>Forecast</th></tr></thead><tbody>{report.metrics.map(m => <tr key={m.id}><td>{m.label}<details><summary>{m.id} · {m.quality}</summary><p>{m.note}</p>{m.denominator !== undefined && <p>Numerator {m.numerator} / denominator {m.denominator}</p>}</details></td>{[m.value, m.target, m.prior, m.forecast].map((v, i) => <td key={i}>{formatValue(v, m.unit)}</td>)}</tr>)}</tbody></table></div></section>
-    {report.cash_forecast.length > 0 && <section className={styles.panel}><h2>13-week cash forecast</h2><div className={styles.scroll}><table className={styles.table}><thead><tr><th>Week</th><th>Opening</th><th>Base closing</th><th>Downside closing</th></tr></thead><tbody>{report.cash_forecast.map(w => <tr key={w.week}><td>{w.week}</td><td>{formatValue(w.opening_cents, 'cents')}</td><td>{formatValue(w.base_cents, 'cents')}</td><td>{formatValue(w.downside_cents, 'cents')}</td></tr>)}</tbody></table></div></section>}
-    <section className={styles.panel}><h2>Aggregate daily evidence</h2><div className={styles.scroll}><table className={styles.table}><thead><tr><th>Business date</th><th>Household visits</th><th>Paid visits</th><th>Unknown payment</th><th>Unallocated admission</th></tr></thead><tbody>{report.daily.map(d => <tr key={d.date}><td>{d.date}</td><td>{formatValue(d.detail.household_visits, 'count')}</td><td>{formatValue(d.detail.paid_visits, 'count')}</td><td>{formatValue(d.detail.unknown_payment_visits, 'count')}</td><td>{formatValue(d.detail.unallocated_admission_cents, 'cents')}</td></tr>)}</tbody></table></div></section>
-    <section className={styles.panel}><h2>Source freshness and exceptions</h2><ul>{report.sources.map(s => <li key={s.source}><strong>{s.source}</strong>: {s.complete ? 'loaded' : 'incomplete'}{s.stale ? ' · stale' : ''} · retrieved {s.fetched_at ?? 'unavailable'}<p className={styles.subtle}>{s.note}</p></li>)}</ul><details open={report.exceptions.length > 0}><summary>{report.exceptions.length} exceptions</summary><ul>{report.exceptions.map((e, i) => <li key={i}>{e}</li>)}</ul></details></section>
-  </>;
+  const view = reportSummary(report), coverage = report.coverage;
+  const hasPrior = view.available.some(m => m.prior !== null), hasTarget = view.available.some(m => m.target !== null), hasForecast = view.available.some(m => m.forecast !== null);
+  const priorLabel = report.cadence === 'weekly' ? '이전 4주 평균' : '이전 기간';
+  const knownFinance = view.finance.filter(m => m.value !== null), finalWeek = report.cash_forecast.at(-1);
+  const capturedDates = report.daily.map(d => d.date).sort();
+  const capturedRange = capturedDates.length ? `${capturedDates[0]} ~ ${capturedDates.at(-1)}` : '';
+  const zeroSubtotal = view.partial && view.cards.length > 0 && view.unavailableCards.length === 0 && view.cards.every(c => c.value === 0);
+  const cards = <div className={styles.summaryGrid}>{view.cards.map(c => <article className={styles.summaryCard} key={c.id}><h3>{c.label}{c.unit === 'count' && c.id !== 'ACQ_NEW_HH' && c.id !== 'VISITS_UNKNOWN' ? ' 횟수' : ''}</h3><strong>{formatValue(c.value, c.unit)}</strong><p>{c.subtotal ? '확보일 부분 합계' : quality[c.quality]}{c.prior !== null ? ` · ${priorLabel} ${formatValue(c.prior, c.unit)}` : ''}</p><details><summary>계산 기준</summary><p>{c.note}</p></details></article>)}</div>;
+  return <div className={styles.report}>
+    <section className={styles.overview} aria-label="보고 기간과 집계 상태">
+      <div><div className={styles.eyebrow}>기간 요약 · 뉴욕 시간</div><h2 className={styles.period}>{report.period.start} <span>—</span> {report.period.end}</h2><p className={styles.subtle}>{report.location} · {time(report.as_of)} 조회</p></div>
+      <div className={styles.coverage}><span className={view.partial ? styles.pendingBadge : styles.badge}>{view.partial ? '부분 집계' : report.completeness === 'finalized' ? '검증 완료' : '일별 집계 확보 · 잠정'}</span><strong>{coverage.available_days}<span> / {coverage.expected_days}일</span></strong><progress aria-label="일별 집계 확보율" max={coverage.expected_days} value={coverage.available_days} /></div>
+    </section>
+    {view.operationalIssues.length > 0 && <section className={styles.warning} role="alert"><strong>대표님 확인이 필요한 운영 이슈</strong><p>{view.operationalIssues.map(e => `${e.match(/^\d+/)?.[0] ?? ''}건의 미해결 ${e.includes('critical') ? '긴급' : '중요'} 이슈`).join(' · ')}</p><a href="/staff/operations">운영 이슈 기록 확인 →</a></section>}
+    {report.exceptions.includes('Operational checklists/issues could not be loaded.') && <p className={styles.warning} role="alert">운영 이슈 기록을 불러오지 못했습니다. 이슈가 없다는 뜻은 아닙니다. <a href="/staff/operations">기록 확인 →</a></p>}
+
+    <section aria-label="핵심 실적">
+      <div className={styles.sectionHeading}><h2>{view.partial ? '확보된 날짜의 부분 실적' : '핵심 실적'}</h2><span>{view.partial ? `${coverage.available_days}일 기준 · 전체 기간 합계 아님` : '방문과 확인된 결제 수납 기준'}</span></div>
+      {zeroSubtotal ? <div className={styles.emptyState}><strong>확보된 날짜의 핵심 지표 부분 합계는 모두 0입니다.</strong><p>{capturedRange} 중 {coverage.available_days}일 기준입니다. 나머지 {coverage.expected_days - coverage.available_days}일은 집계 중이므로 전체 기간 실적으로 판단할 수 없습니다.</p><details><summary>확보일의 0건·$0 부분 합계 보기</summary>{cards}</details></div> : view.cards.length > 0 ? cards : <div className={styles.emptyState}><strong>이 기간의 일별 집계를 준비하고 있습니다.</strong><p>아직 기간 실적을 표시할 수 없습니다. 방문 0건이나 수납 $0을 뜻하지 않습니다.</p></div>}
+      {view.partial && !zeroSubtotal && <p className={styles.contextNote}>{capturedRange ? `${capturedRange} 중 ` : ''}{coverage.available_days}일 / 전체 {coverage.expected_days}일을 확보했습니다. 누락된 날짜를 0으로 채우거나 전체 기간으로 추정하지 않습니다.</p>}
+      <p className={styles.contextNote}>{view.receiptReview ? '결제 대사가 남아 있어 수납액은 확인된 부분의 잠정 소계입니다. ' : ''}수납액은 발생주의 매출·이익·은행 잔액과 다릅니다.</p>
+    </section>
+
+    <section className={styles.financeStrip} aria-label="재무 확인 상태"><div><span className={styles.eyebrow}>손익과 현금</span><h2>{knownFinance.length ? '확인 가능한 재무 지표' : '재무 마감 자료 확인 중'}</h2><p>은행·급여·원가·부채 등 재무 원천을 대사한 뒤 표시합니다. 비어 있는 값은 0이 아닙니다.</p><a href="/staff/ceo/finance">재무 자료와 대사 상태 →</a></div>{knownFinance.length > 0 && <div className={styles.financeValues}>{knownFinance.map(m => <div key={m.id}><span>{metricLabel(m)}</span><strong>{formatValue(m.value, m.unit)}</strong></div>)}</div>}</section>
+
+    {view.forecastReady && finalWeek && <details className={styles.disclosure}><summary><span>현금 전망</span><span>{finalWeek.week}주 후 기본 예상 {formatValue(finalWeek.base_cents, 'cents')}</span></summary><div className={styles.disclosureBody}><p className={styles.subtle}>입력된 {report.cash_forecast.length}주 전망입니다. 실제 현금과 예상치는 다릅니다.{report.cash_forecast.length < 13 ? ' 13주 전체 전망은 아직 완성되지 않았습니다.' : ''}</p><div className={styles.scroll}><table className={styles.table}><thead><tr><th>주차</th><th>기초 현금</th><th>기본 예상 기말</th><th>하방 예상 기말</th></tr></thead><tbody>{report.cash_forecast.map(w => <tr key={w.week}><td>{w.week}주</td><td>{formatValue(w.opening_cents, 'cents')}</td><td>{formatValue(w.base_cents, 'cents')}</td><td>{formatValue(w.downside_cents, 'cents')}</td></tr>)}</tbody></table></div></div></details>}
+
+    <details className={styles.disclosure}><summary><span>확인된 지표</span><span>{view.available.length}개 · 펼쳐보기</span></summary><div className={styles.disclosureBody}><p className={styles.subtle}>값이 있는 지표만 표시합니다. 가입 계정은 방문 가구와 다르고, 향후 파티 예약은 이 기간의 실적이 아닙니다. 비교와 목표는 자료가 있는 열만 표시합니다.</p>{view.available.length ? <div className={styles.scroll}><table className={styles.table}><thead><tr><th>지표</th><th>값</th>{hasPrior && <th>{priorLabel}</th>}{hasTarget && <th>승인 목표</th>}{hasForecast && <th>예상</th>}</tr></thead><tbody>{view.available.map(m => <tr key={m.id}><td>{metricLabel(m)}<span className={styles.metricQuality}>{quality[m.quality]}</span></td><td>{formatValue(m.value, m.unit)}</td>{hasPrior && <td>{formatValue(m.prior, m.unit)}</td>}{hasTarget && <td>{formatValue(m.target, m.unit)}</td>}{hasForecast && <td>{formatValue(m.forecast, m.unit)}</td>}</tr>)}</tbody></table></div> : <p>이 기간에 확인 가능한 지표가 아직 없습니다.</p>}</div></details>
+    <details className={styles.disclosure}><summary><span>추가 자료가 필요한 지표</span><span>{view.unavailable.length}개</span></summary><div className={styles.disclosureBody}><p className={styles.subtle}>자료 범위·대사·관찰 기간이 충분하지 않아 값을 표시하지 않습니다. 모든 항목을 지금 입력해야 하는 것은 아닙니다.</p><ul className={styles.unavailableList}>{view.unavailable.map(m => <li key={m.id}>{metricLabel(m)}</li>)}</ul></div></details>
+    <details className={styles.disclosure}><summary><span>날짜별 집계</span><span>{report.daily.length}일</span></summary><div className={styles.disclosureBody}><div className={styles.scroll}><table className={styles.table}><thead><tr><th>날짜</th><th>가구 방문</th><th>유료 비회원</th><th>결제 구분 확인 필요</th><th>가구 미배분 입장 수납</th></tr></thead><tbody>{report.daily.map(d => <tr key={d.date}><td>{d.date}</td><td>{formatValue(d.detail.household_visits, 'count')}</td><td>{formatValue(d.detail.paid_visits, 'count')}</td><td>{formatValue(d.detail.unknown_payment_visits, 'count')}</td><td>{formatValue(d.detail.unallocated_admission_cents, 'cents')}</td></tr>)}</tbody></table></div>{!report.daily.length && <p className={styles.subtle}>표시할 일별 집계가 아직 없습니다.</p>}</div></details>
+    <details className={styles.disclosure}><summary><span>집계 근거와 자료 상태</span><span>{view.partial ? `${coverage.expected_days - coverage.available_days}일 누락` : '일별 범위 확보'} · 상세</span></summary><div className={styles.disclosureBody}><p className={styles.subtle}>숫자를 확인할 때 필요한 근거입니다. 아래 항목 수는 사업상의 사고나 손실 건수가 아니라 자료 검증 항목 수입니다. 조회 시각이 최신이어도 회계 마감이 완료된 것은 아닙니다.</p><p>보고 정의 {report.version} · 조회 {time(report.as_of)} (뉴욕)</p>{coverage.missing_dates.length > 0 && <details><summary>누락된 날짜 {coverage.missing_dates.length}일</summary><p className={styles.subtle}>{coverage.missing_dates.join(', ')}</p></details>}<details><summary>원천별 수집 상태 {report.sources.length}개</summary><ul>{report.sources.map(s => <li key={s.source}>{s.source} · {s.complete ? '수집됨' : '일부 미확인'}{s.stale ? ' · 재확인 필요' : ''} · {s.fetched_at ? time(s.fetched_at) : '조회 시각 없음'}</li>)}</ul></details><details><summary>검증 항목 원문 {report.exceptions.length}개</summary><ul>{report.exceptions.map((e, i) => <li key={i}>{e}</li>)}</ul></details><details><summary>지표 정의와 계산 근거</summary><ul>{report.metrics.map(m => <li key={m.id}><strong>{metricLabel(m)}</strong> · {m.id}<p className={styles.subtle}>{m.note}</p>{m.denominator !== undefined && <p>분자 {m.numerator} / 분모 {m.denominator}</p>}</li>)}</ul></details></div></details>
+  </div>;
 }
