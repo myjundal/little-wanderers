@@ -77,6 +77,12 @@ export async function commitPayloads(client:PrivateDriveClient,payloads:Payload[
  if(changed){
   await beforeIndexCommit();
   index.publication_status='published_private_drive';index.index_updated_at=new Date().toISOString();index.generation_timestamp=index.index_updated_at;index.data_freshness={index_refreshed_at:index.index_updated_at,expected_closed_business_date:shiftDay(dateKey(new Date()),-1),source_details_in_reports:true};
+  // The index is a current catalog; immutable report entries retain their own periods and generation times.
+  const closed=shiftDay(dateKey(index.index_updated_at as string),-1);
+  index.reporting_period={start:closed,end:closed};index.generated_at=index.index_updated_at;index.run_id='hosted-index-'+index.index_updated_at;
+  index.source_systems=['Approved hosted reporting publisher; individual source systems are recorded in each report.'];
+  index.missing_data=['Financial and operational source limitations remain as documented in each report.'];
+  index.known_limitations=['Financial results remain partial/unreconciled; missing values are not zero.','Latest entries may cover different periods; verify each report period, source freshness and limitations.','Private publication does not confirm scheduled Business task execution.'];
   index.publication={state:'published_private_drive',current_writer:'approved_server_publisher',verified_upload_and_readback:true};
   const markdown=['# '+(index.synthetic?'SYNTHETIC — ':'')+'Report Index','',String(index.index_updated_at)+' · '+(index.synthetic?'synthetic test only':'actual / provisional; missing data is not zero'),'', '| Report | Period | Private files |','|---|---|---|',...Object.entries(index.latest).map(([key,e])=>`| ${key} | ${e.period.start} ~ ${e.period.end} | ${e.files.map(f=>`[${f.format}](${f.url??f.drive_url})`).join(' · ')} |`),'','Historical revisions, source freshness and limitations are retained in the JSON index and each report.'].join('\n');
   await client.replaceMarkdownIndex(markdown+'\n');

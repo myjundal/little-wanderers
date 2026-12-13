@@ -40,6 +40,15 @@ test('shared destination and broad OAuth scope fail before any file or index wri
   const f=fixture(settings);await assert.rejects(f.load('src/lib/ceo/delivery.ts').commitPayloads(f.client,[payload],async()=>{}));assert.deepEqual(f.counts(),{creates:0,patches:0});
  }
 });
+test('hosted publication replaces stale catalog metadata without rewriting historical report entries',async()=>{
+ const f=fixture(),old={report_type:'Historical_Report',period:{start:'2026-01-01',end:'2026-01-01'},generated_at:'2026-01-02T00:00:00Z',source_hash:'historical-source',files:[]};
+ f.files.get(indexId).text=JSON.stringify({latest:{},history:[old],synthetic:false,reporting_period:old.period,generated_at:old.generated_at,run_id:'old-local-run',source_systems:['local preparation'],missing_data:['Hosted generation unverified'],known_limitations:['Original preparation snapshot only']});
+ await f.load('src/lib/ceo/delivery.ts').commitPayloads(f.client,[payload],async()=>{});
+ const index=JSON.parse(f.files.get(indexId).text),closed=index.data_freshness.expected_closed_business_date;
+ assert.deepEqual(index.reporting_period,{start:closed,end:closed});assert.equal(index.generated_at,index.index_updated_at);assert.equal(index.generation_timestamp,index.index_updated_at);assert.notEqual(index.run_id,'old-local-run');
+ assert.deepEqual(index.history[0],old);assert.equal(index.latest['Operational_Performance/daily'].generated_at,payload.generation_timestamp);
+ assert.ok(!index.missing_data.includes('Hosted generation unverified'));assert.ok(!index.known_limitations.includes('Original preparation snapshot only'));assert.ok(index.known_limitations.some(s=>s.includes('does not confirm scheduled Business task execution')));
+});
 test('checksum failure, lost lease and synthetic mixing retain the old current index',async()=>{
  const f=fixture(),{commitPayloads}=f.load('src/lib/ceo/delivery.ts'),original=f.files.get(indexId).text;
  f.corrupt(true);await assert.rejects(commitPayloads(f.client,[payload],async()=>{}),/CHECKSUM/);assert.equal(f.files.get(indexId).text,original);
