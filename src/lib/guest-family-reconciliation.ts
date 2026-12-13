@@ -13,10 +13,12 @@ type FamilyMember = { household_id: string; user_id: string | null; role: string
 type Profile = { first_name: string; last_name: string; phone: string; children: Array<{ id?: string; first_name: string; last_name: string | null; birthdate: string | null }> };
 
 /** Contact is corroboration for a signed waiver, never permission to read/claim an account. */
-export function matchGuestFamily(profile: Profile, email: string, family: Family, people: Person[], verifiedEmails: string[]) {
-  const verifiedEmail = verifiedEmails.some(value => emailKey(value) === emailKey(email));
+export function matchGuestFamily(profile: Profile, email: string, family: Family, people: Person[], verifiedEmails: string[], verifiedPhones: string[] = []) {
+  const submittedEmail = emailKey(email), submittedPhone = phoneKey(profile.phone);
+  const verifiedEmail = !!submittedEmail && verifiedEmails.some(value => emailKey(value) === submittedEmail);
   const emailMatches = verifiedEmail || (!!family.email && emailKey(family.email) === emailKey(email));
-  const phoneMatches = !!phoneKey(family.phone) && phoneKey(family.phone) === phoneKey(profile.phone);
+  const phoneMatches = !!submittedPhone && (phoneKey(family.phone) === submittedPhone
+    || verifiedPhones.some(value => phoneKey(value) === submittedPhone));
   if (!emailMatches && !phoneMatches) return null;
   if (!people.some(person => person.role === 'adult' && identityName(person.first_name) === identityName(profile.first_name)
     && identityName(person.last_name) === identityName(profile.last_name))) return null;
@@ -170,11 +172,12 @@ export async function reconcileGuestWaiverFamily(admin: SupabaseClient, waiverId
   ]);
   const familyRows = checked(families) as Family[], personRows = checked(people) as Person[], memberRows = checked(members);
   if (personRows.length > 1000 || memberRows.length > 100) return { status: 'review' };
-  const users = new Map<string, string>();
+  const users = new Map<string, string>(), phones = new Map<string, string>();
   for (const userId of new Set<string>(memberRows.filter(row => row.user_id && ['primary_caregiver', 'caregiver', 'owner', 'admin'].includes(row.role)).map(row => row.user_id))) {
     const result = await admin.auth.admin.getUserById(userId);
     if (result.error) throw new Error('Unable to verify existing family contact.');
     if (result.data.user?.email_confirmed_at && result.data.user.email) users.set(userId, result.data.user.email);
+    if (result.data.user?.phone_confirmed_at && result.data.user.phone) phones.set(userId, result.data.user.phone);
   }
   const profile = { ...adults[0], last_name: adults[0].last_name ?? '', phone: waiver.phone || source.phone || '', children };
   const matches = familyRows.flatMap(family => {
@@ -185,7 +188,8 @@ export async function reconcileGuestWaiverFamily(admin: SupabaseClient, waiverId
     const walkInIds = matchWalkInFamily(profile, source, family, familyPeople, familyMembers);
     if (!walkInIds && !hasAccount && (family.created_at > source.created_at || (family.created_at === source.created_at && family.id > sourceId))) return [];
     const verifiedEmails = familyMembers.map(member => users.get(member.user_id) || '').filter(Boolean);
-    const targetIds = matchGuestFamily(profile, waiver.email || source.email || '', family, familyPeople, verifiedEmails) || walkInIds
+    const verifiedPhones = familyMembers.map(member => phones.get(member.user_id) || '').filter(Boolean);
+    const targetIds = matchGuestFamily(profile, waiver.email || source.email || '', family, familyPeople, verifiedEmails, verifiedPhones) || walkInIds
       || (reviewVisits && hasAccount ? matchPaidGuestFamily(profile, waiver.email || source.email || '', family, familyPeople, verifiedEmails) : null);
     return targetIds ? [{ family, targetIds, hasAccount, walkIn: !!walkInIds }] : [];
   });
