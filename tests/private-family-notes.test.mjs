@@ -22,20 +22,23 @@ test('anonymous and customer accounts cannot read or write private family notes'
   }
 });
 
-test('batch badges contain only private flag fields and reject invalid family IDs', async () => {
+test('batch badges contain short private previews and reject invalid family IDs', async () => {
   let selected;
   const { load } = loadSquareModules({ mocks: { '@/lib/authz': { requireStaffContext: async () => ({ ok: true, admin: {
     from(table) {
       assert.equal(table, 'staff_family_notes');
-      return { select(fields) { selected = fields; return this; }, in: async () => ({ data: [{ household_id: ids.household, support_flag: true, concern_flag: false }], error: null }) };
+      return { select(fields) { selected = fields; return this; }, in: async () => ({ data: [{ household_id: ids.household, support_flag: true, concern_flag: false, support_notes: 'Written communication', notes: '' }], error: null }) };
     },
   } }) } } });
   const api = load('src/app/api/admin/families/staff-flags/route.ts');
   const result = await api.GET(new Request(`https://local?ids=${ids.household}`));
   assert.equal(result.status, 200);
   assert.equal(result.headers.get('cache-control'), 'private, no-store');
-  assert.equal(selected, 'household_id,support_flag,concern_flag');
-  assert.equal((await result.json()).items[0].support_flag, true);
+  assert.equal(selected, 'household_id,support_flag,concern_flag,support_notes,concern_notes,notes');
+  const item = (await result.json()).items[0];
+  assert.equal(item.support_flag, true);
+  assert.equal(item.preview, 'Written communication');
+  assert.equal(item.support_notes, undefined);
   for (const value of ['', 'invalid', Array(101).fill(ids.household).join(',')]) assert.equal((await api.GET(new Request(`https://local?ids=${value}`))).status, 400);
 });
 

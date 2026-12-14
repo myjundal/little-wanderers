@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import StaffToolNav from '@/components/staff/StaffToolNav';
+import FamilyStaffNotesQuickEdit from '@/components/staff/FamilyStaffNotesQuickEdit';
 import FamilyStaffFlags, { useFamilyStaffFlags } from '@/components/staff/FamilyStaffFlags';
 import { useOperatorAccess } from '@/lib/use-owner-dashboard-access';
 
@@ -90,8 +91,9 @@ export default function StaffFamiliesPage() {
       <section style={{ marginTop: 16, display: 'grid', gap: 12 }}>
         {error ? <p role="alert">{error}</p> : loading ? <p>Loading families…</p> : items.length === 0 ? <p>No families found.</p> : items.map((item) => (
           <article key={item.household_id} style={{ border: '1px solid #eadfff', borderRadius: 18, padding: 14, background: '#fff' }}>
-            <FamilyStaffFlags flags={privateFlags.flags[item.household_id]} />
             <h3 style={{ margin: 0, color: '#4f3f82' }}>{item.guardian_name}</h3>
+            <FamilyStaffFlags flags={privateFlags.flags[item.household_id]} />
+            <FamilyStaffNotesQuickEdit familyId={item.household_id} familyName={item.guardian_name} />
             <p style={{ margin: '6px 0', color: '#6d6480' }}>Phone: {item.phone ?? '-'} · Email: {item.email ?? '-'}</p>
             <p style={{ margin: '6px 0', color: '#6d6480' }}>
               Location: {item.city || item.state ? `${item.city ?? '-'}, ${item.state ?? '-'}` : '-'}
