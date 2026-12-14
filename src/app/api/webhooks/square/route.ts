@@ -16,6 +16,7 @@ import { syncFoundingSubscription } from '@/lib/founding-square';
 import { waitUntil } from '@vercel/functions';
 import { sendDueMembershipNotifications } from '@/lib/membership-notifications';
 import { reconcileAdmissionEmailInvoice } from '@/lib/admission-email-invoices';
+import { reconcileFinalPartyInvoiceEvent } from '@/lib/party-final-invoices';
 import { verifyAdmissionPos, type PosSale } from '@/lib/square-admission-pos';
 import { squareRequest, type SquareOrder } from '@/lib/square-client';
 import { reconcileClassCheckout, type ClassCheckout } from '@/lib/class-checkout';
@@ -64,6 +65,10 @@ export async function POST(req: NextRequest) {
       } catch { return new Response('Gift card notification pending', { status: 503 }); }
     }
     return new Response('Gift card activity received', { status: 200 });
+  }
+  if (eventType.startsWith('invoice.') && payload?.data?.object?.invoice) {
+    try { if (await reconcileFinalPartyInvoiceEvent(supa,payload.data.object.invoice)) return new Response('Final party invoice verified',{status:200}); }
+    catch { return new Response('Final party invoice verification pending',{status:503}); }
   }
   const admissionInvoiceOrder = payload?.data?.object?.invoice?.order_id;
   if (eventType.startsWith('invoice.') && typeof admissionInvoiceOrder === 'string') {

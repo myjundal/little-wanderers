@@ -5,8 +5,10 @@ import {
   type SquareInvoice, type SquareOrder, type SquareEnvironment,
 } from '@/lib/square-client';
 import { PARTY_DEPOSIT_CENTS, PARTY_TOTAL_FEE_CENTS } from '@/lib/party-info';
+import { PARTY_FINAL_INVOICE_MARKER, reconcileFinalPartyInvoice } from '@/lib/party-final-invoices';
 
 export type InvoiceBooking = {
+  notes?: string | null;
   id: string; household_id: string; start_time: string; end_time: string; created_at: string; status: string;
   square_environment: SquareEnvironment | null; square_location_id: string | null; square_customer_id: string | null;
   square_item_variation_id: string | null; square_order_id: string | null; square_invoice_id: string | null;
@@ -130,6 +132,7 @@ export async function ensurePartyInvoice(admin: SupabaseClient, initial: Invoice
 }
 
 export async function reconcilePartyInvoice(admin: SupabaseClient, booking: InvoiceBooking, knownInvoice?: SquareInvoice) {
+  if (booking.notes?.includes(PARTY_FINAL_INVOICE_MARKER)) return reconcileFinalPartyInvoice(admin, booking.id);
   if (!booking.square_invoice_id) throw new Error('This reservation has no Square invoice');
   const invoice = knownInvoice ?? (await squareRequest<{ invoice: SquareInvoice }>(`/v2/invoices/${encodeURIComponent(booking.square_invoice_id)}`)).invoice;
   const { order } = await squareRequest<{ order: SquareOrder }>(`/v2/orders/${encodeURIComponent(booking.square_order_id!)}`);
