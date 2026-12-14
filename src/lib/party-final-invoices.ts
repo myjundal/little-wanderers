@@ -116,8 +116,8 @@ export async function sendFinalPartyInvoice(db: SupabaseClient,input: FinalParty
     if(proof.invoice.status!=='CANCELED')await squareRequest(`/v2/invoices/${encodeURIComponent(j.original_invoice_id)}/cancel`,'POST',{version:proof.invoice.version});
     proof=await originalProof(db,j,true);j=await save(db,j.party_id,{state:'canceled'},token);
     if(!j.new_order_id) {
-      const {order}=await squareRequest<{order:SquareOrder}>('/v2/orders','POST',{idempotency_key:`party-final-order:${journalId(j.party_id)}`,order:{location_id:j.location_id,customer_id:j.customer_id,reference_id:`party_balance_${j.party_id}`,metadata:{party_booking_id:j.party_id},line_items:[{name:'Little Wanderers birthday party balance',quantity:'1',base_price_money:{amount:j.balance_cents,currency:'USD'}}]}});
-      if(order.location_id!==j.location_id || order.customer_id!==j.customer_id || order.reference_id!==`party_balance_${j.party_id}`)throw new Error('The new order identity needs review.');assertUsd(order.total_money,j.balance_cents);j=await save(db,j.party_id,{new_order_id:order.id},token);
+      const {order}=await squareRequest<{order:SquareOrder}>('/v2/orders','POST',{idempotency_key:`party-final-order:v2:${journalId(j.party_id)}`,order:{location_id:j.location_id,customer_id:j.customer_id,reference_id:`pf:${j.party_id}`,metadata:{party_booking_id:j.party_id},line_items:[{name:'Little Wanderers birthday party balance',quantity:'1',base_price_money:{amount:j.balance_cents,currency:'USD'}}]}});
+      if(order.location_id!==j.location_id || order.customer_id!==j.customer_id || order.reference_id!==`pf:${j.party_id}`)throw new Error('The new order identity needs review.');assertUsd(order.total_money,j.balance_cents);j=await save(db,j.party_id,{new_order_id:order.id},token);
     }
     let invoice:Invoice;
     if(j.new_invoice_id)({invoice}=await squareRequest<{invoice:Invoice}>(`/v2/invoices/${encodeURIComponent(j.new_invoice_id!)}`));
@@ -138,7 +138,7 @@ async function reconcileFinalPartyInvoiceChecked(db: SupabaseClient,partyId: str
   const proof=await originalProof(db,j,true),{invoice}=await squareRequest<{invoice:Invoice}>(`/v2/invoices/${encodeURIComponent(j.new_invoice_id!)}`);
   const paid=validateFinalInvoice(invoice,j);if(invoice.status==='DRAFT')throw new Error('The final invoice has not been sent yet.');
   const {order}=await squareRequest<{order:SquareOrder}>(`/v2/orders/${encodeURIComponent(j.new_order_id!)}`);
-  if(order.id!==j.new_order_id || order.customer_id!==j.customer_id || order.location_id!==j.location_id || order.reference_id!==`party_balance_${j.party_id}` || order.metadata?.party_booking_id!==j.party_id || !['OPEN','COMPLETED'].includes(order.state??''))throw new Error('The final order mapping changed.');assertUsd(order.total_money,j.balance_cents);
+  if(order.id!==j.new_order_id || order.customer_id!==j.customer_id || order.location_id!==j.location_id || order.reference_id!==`pf:${j.party_id}` || order.metadata?.party_booking_id!==j.party_id || !['OPEN','COMPLETED'].includes(order.state??''))throw new Error('The final order mapping changed.');assertUsd(order.total_money,j.balance_cents);
   const receipt=await readRevenueEvidence(j.new_order_id!);if(receipt.payments.reduce((sum,p)=>sum+p.amount_cents,0)!==paid || receipt.payments.some(p=>p.refunded_cents!==0) || receipt.tax_cents || receipt.tip_cents || proof.party.balance_paid_cents>paid)throw new Error('Final invoice funds are unsettled, refunded, or changed.');
   const url=assertSquarePaymentUrl(invoice.public_url),p=await readParty(db,j.party_id);validateMapping(p,j);
   if(p.balance_paid_cents>paid)throw new Error('A newer completed party payment already exists.');
@@ -155,7 +155,7 @@ export async function reconcileFinalPartyInvoice(db:SupabaseClient,partyId:strin
 }
 export async function reconcileFinalPartyInvoiceEvent(db:SupabaseClient,eventInvoice:SquareInvoice & {title?:string}) {
   if(eventInvoice.title!==PARTY_FINAL_INVOICE_TITLE || !eventInvoice.order_id)return false;
-  const {order}=await squareRequest<{order:SquareOrder}>(`/v2/orders/${encodeURIComponent(eventInvoice.order_id)}`),match=/^party_balance_([0-9a-f-]{36})$/i.exec(order.reference_id??'');
+  const {order}=await squareRequest<{order:SquareOrder}>(`/v2/orders/${encodeURIComponent(eventInvoice.order_id)}`),match=/^pf:([0-9a-f-]{36})$/i.exec(order.reference_id??'');
   if(!match)return false;const saved=await readJournal(db,match[1]);if(!saved || saved.j.new_invoice_id!==eventInvoice.id || saved.j.new_order_id!==order.id)return false;
   await reconcileFinalPartyInvoice(db,match[1]);return true;
 }
