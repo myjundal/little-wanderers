@@ -90,8 +90,8 @@ export default function StaffFamiliesPage() {
       {privateFlags.error && <p role="alert">{privateFlags.error}</p>}
       <section style={{ marginTop: 16, display: 'grid', gap: 12 }}>
         {error ? <p role="alert">{error}</p> : loading ? <p>Loading families…</p> : items.length === 0 ? <p>No families found.</p> : items.map((item) => (
-          <article key={item.household_id} style={{ border: '1px solid #eadfff', borderRadius: 18, padding: 14, background: '#fff' }}>
-            <h3 style={{ margin: 0, color: '#4f3f82' }}>{item.guardian_name}</h3>
+          <article key={item.household_id} style={{ position: 'relative', border: '1px solid #eadfff', borderRadius: 18, padding: 14, background: '#fff' }}>
+            <h3 style={{ margin: 0, paddingRight: 30, color: '#4f3f82' }}>{item.guardian_name}</h3>
             <FamilyStaffFlags flags={privateFlags.flags[item.household_id]} />
             <FamilyStaffNotesQuickEdit familyId={item.household_id} familyName={item.guardian_name} />
             <p style={{ margin: '6px 0', color: '#6d6480' }}>Phone: {item.phone ?? '-'} · Email: {item.email ?? '-'}</p>
