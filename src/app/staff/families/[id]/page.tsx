@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import AvailabilityCalendar, { type CalendarSlot } from '@/components/calendar/AvailabilityCalendar';
 import FamilyOpenPlayBooking from '@/components/staff/FamilyOpenPlayBooking';
 import StaffToolNav from '@/components/staff/StaffToolNav';
+import FamilyStaffNotes from '@/components/staff/FamilyStaffNotes';
 import { classSizeLabel } from '@/lib/class-config';
 import {
   getDefaultPartyBookingSlot,
@@ -341,6 +342,7 @@ export default function StaffFamilyDetailPage() {
         </div>
       </div>
       <h1 style={{ color: '#4f3f82' }}>{item.household.name ?? 'Family detail'}</h1>
+      <FamilyStaffNotes key={familyId} familyId={familyId} />
       <p style={{ color: '#6d6480' }}>Membership: {item.membership_status} · Waiver: {waiverLabel(item.waiver_status)}</p>
       {message && <p style={{ color: '#5f3da4' }}>{message}</p>}
 
