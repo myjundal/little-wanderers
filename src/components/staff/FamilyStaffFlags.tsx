@@ -39,7 +39,7 @@ export function useFamilyStaffFlags(ids: string[], refresh = 0): { flags: Record
 
 export default function FamilyStaffFlags({ flags }: { flags?: Flags }) {
   if (!flags?.preview && !flags?.support_flag && !flags?.concern_flag) return null;
-  return <p aria-label="Staff-only family notes" style={{ margin: '4px 0', fontSize: 12, lineHeight: 1.4, fontWeight: 400, color: '#756581', overflowWrap: 'anywhere' }}>
+  return <p aria-label="Staff-only family notes" style={{ margin: '4px 0', fontSize: 12, lineHeight: 1.4, fontWeight: 700, color: '#756581', overflowWrap: 'anywhere' }}>
     {flags.preview || [flags.support_flag && 'Support / accessibility', flags.concern_flag && 'Attention / follow-up'].filter(Boolean).join(' · ')}
   </p>;
 }
