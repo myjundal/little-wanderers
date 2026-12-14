@@ -5,6 +5,13 @@ type Flags = { household_id: string; support_flag: boolean; concern_flag: boolea
 
 export function useFamilyStaffFlags(ids: string[], refresh = 0): { flags: Record<string, Flags>; error: string } {
   const key = [...new Set(ids)].sort().join(',');
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    const refreshFlags = () => setRevision(value => value + 1);
+    window.addEventListener('focus', refreshFlags);
+    window.addEventListener('private-family-notes-saved', refreshFlags);
+    return () => { window.removeEventListener('focus', refreshFlags); window.removeEventListener('private-family-notes-saved', refreshFlags); };
+  }, []);
   const [state, setState] = useState<{ key: string; flags: Record<string, Flags>; error: string }>({ key: '', flags: {}, error: '' });
   useEffect(() => {
     if (!key) return;
@@ -26,7 +33,7 @@ export function useFamilyStaffFlags(ids: string[], refresh = 0): { flags: Record
       }
     })();
     return () => controller.abort();
-  }, [key, refresh]);
+  }, [key, refresh, revision]);
   return state.key === key ? state : { flags: {}, error: '' };
 }
 

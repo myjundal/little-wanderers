@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import StaffToolNav from '@/components/staff/StaffToolNav';
 import FamilyStaffNotes from '@/components/staff/FamilyStaffNotes';
+import FamilyStaffNotesQuickEdit from '@/components/staff/FamilyStaffNotesQuickEdit';
 import FamilyStaffFlags, { useFamilyStaffFlags } from '@/components/staff/FamilyStaffFlags';
 import StaffDashboard from '@/components/staff/StaffDashboard';
 import { arrivalGroups, familyArrival, childAgeOn, type ArrivalCard, type DeskPerson, type DeskFamily } from '@/lib/admission-arrivals';
@@ -495,6 +496,7 @@ export default function StaffCheckinPage() {
         </div>
       </div>
       <div className={styles.familyActions}>
+        <FamilyStaffNotesQuickEdit familyId={item.id} familyName={item.name || 'Family'} />
         {present.length > 0 && <>
           <button className={styles.rowCheckout} aria-label={`Check out family (${present.length})`} disabled={!isToday || locked || loading || !paymentsReady} onClick={() => void checkOutFamily(item.id, present.map(visit => visit.id))}>{checkingOut === item.id ? 'Saving…' : 'Check out'}</button>
           <button className={styles.rowOpen} aria-label={`Check out without time (${present.length})`} title="Use when the family has already left and the departure time is unknown. Excluded from stay statistics." disabled={!isToday || locked || loading || !paymentsReady} onClick={() => void checkOutFamily(item.id, present.map(visit => visit.id), true)}>Check out without time</button>

@@ -6,12 +6,12 @@ type Notes = { support_flag: boolean; concern_flag: boolean; support_notes: stri
 const empty: Notes = { support_flag: false, concern_flag: false, support_notes: '', concern_notes: '', notes: '' };
 
 // Mount with key={familyId} so unsaved notes never carry over to another family.
-export default function FamilyStaffNotes({ familyId, onSaved }: { familyId: string; onSaved?: () => void }) {
+export default function FamilyStaffNotes({ familyId, onSaved, initiallyEditing = false }: { familyId: string; onSaved?: () => void; initiallyEditing?: boolean }) {
   const [item, setItem] = useState<Notes>(empty);
   const [draft, setDraft] = useState<Notes>(empty);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(initiallyEditing);
   const [message, setMessage] = useState('');
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -24,13 +24,21 @@ export default function FamilyStaffNotes({ familyId, onSaved }: { familyId: stri
         const response = await fetch(`/api/admin/families/${familyId}/staff-notes`, { cache: 'no-store' });
         const result = await response.json();
         if (!response.ok || !result.ok) throw new Error(result.error || 'Unable to load private notes.');
-        if (!cancelled) { setItem(result.item ?? empty); setMessage(''); }
+        if (!cancelled) { setItem(result.item ?? empty); setDraft(result.item ?? empty); setMessage(''); }
       } catch (error) {
         if (!cancelled) { setFailed(true); setMessage(error instanceof Error ? error.message : 'Unable to load private notes.'); }
       } finally { if (!cancelled) setLoading(false); }
     })();
     return () => { cancelled = true; };
   }, [familyId, retry]);
+
+  useEffect(() => {
+    const refresh = () => { if (!editing) setRetry(value => value + 1); };
+    const saved = (event: Event) => { if ((event as CustomEvent<string>).detail === familyId) refresh(); };
+    window.addEventListener('focus', refresh);
+    window.addEventListener('private-family-notes-saved', saved);
+    return () => { window.removeEventListener('focus', refresh); window.removeEventListener('private-family-notes-saved', saved); };
+  }, [familyId, editing]);
 
   async function save() {
     setSaving(true);
@@ -44,6 +52,7 @@ export default function FamilyStaffNotes({ familyId, onSaved }: { familyId: stri
       const result = await response.json();
       if (!response.ok || !result.ok) throw new Error(result.error || 'Unable to save private notes.');
       setItem(result.item); setEditing(false); setMessage('Private notes saved.'); onSaved?.();
+      window.dispatchEvent(new CustomEvent('private-family-notes-saved', { detail: familyId }));
     } catch (error) { setMessage(error instanceof Error ? error.message : 'Unable to save private notes.'); }
     finally { setSaving(false); }
   }
