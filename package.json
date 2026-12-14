@@ -16,6 +16,7 @@
     "@supabase/supabase-js": "^2.58.0",
     "@types/web-push": "^3.6.4",
     "@vercel/analytics": "^2.0.1",
+    "@vercel/blob": "^2.9.0",
     "@vercel/functions": "^3.6.1",
     "html5-qrcode": "^2.3.8",
     "next": "^15.5.28",
@@ -39,6 +40,10 @@
     "typescript": "^5"
   },
   "overrides": {
-    "postcss": "^8.5.23"
+    "postcss": "^8.5.23",
+    "@vercel/cli-config": "0.5.1",
+    "@vercel/blob": {
+      "cross-spawn": "7.1.2"
+    }
   }
 }

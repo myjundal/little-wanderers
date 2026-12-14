@@ -1,0 +1,10 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- Encrypted provider snapshots; owner actions validate at the API boundary. */
+import 'server-only';
+import {get,put} from '@vercel/blob';
+import {seal,unseal} from './crypto-sync.mjs';
+export type BookkeepingDocument={version:1;review:Record<string,any>;plaid:{items:Record<string,any>};sync:{lease_until?:string|null;lease_id?:string|null;last_attempt?:string|null;last_success?:string|null;message?:string|null}};
+const path='myjundal-bookkeeping/state.enc';
+function settings(){const token=process.env.BOOKKEEPING_BLOB_READ_WRITE_TOKEN,key=Buffer.from(process.env.BOOKKEEPING_ENCRYPTION_KEY??'','base64');if(!token||key.length!==32)throw Error('BOOKKEEPING_STORAGE_NOT_CONFIGURED');return{token,key};}
+export async function loadDocument(){const {token,key}=settings();const r=await get(path,{access:'private',token,useCache:false});if(!r||!r.stream)throw Error('BOOKKEEPING_NOT_INITIALIZED');if(r.blob.size&&r.blob.size>15000000)throw Error('BOOKKEEPING_SIZE_LIMIT');const bytes=Buffer.from(await new Response(r.stream).arrayBuffer());const data=unseal(bytes,key) as BookkeepingDocument;if(data.version!==1||!data.review||!data.plaid?.items)throw Error('BOOKKEEPING_FORMAT_INVALID');return{data,etag:r.blob.etag};}
+export async function saveDocument(data:BookkeepingDocument,etag:string){const {token,key}=settings();if(!etag)throw Error('BOOKKEEPING_ETAG_REQUIRED');const bytes=seal(data,key);if(bytes.length>15000000)throw Error('BOOKKEEPING_SIZE_LIMIT');await put(path,bytes,{access:'private',token,addRandomSuffix:false,allowOverwrite:true,ifMatch:etag,contentType:'application/octet-stream',cacheControlMaxAge:60});}
+export async function backupDocument(data:BookkeepingDocument){const {token,key}=settings(),name='myjundal-bookkeeping/backups/'+new Date().toISOString().slice(0,10)+'.enc';const exists=await get(name,{access:'private',token,useCache:false});if(exists)return;await put(name,seal(data,key),{access:'private',token,addRandomSuffix:false,allowOverwrite:false,contentType:'application/octet-stream',cacheControlMaxAge:60});}
