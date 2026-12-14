@@ -488,15 +488,15 @@ export default function StaffCheckinPage() {
     return <article key={card.reservation?.id ?? item.id} data-family-id={item.id} data-arrival-state={departed ? 'checked-out' : card.arrived ? 'checked-in' : 'waiting'} className={`${styles.familyRow} ${horizontal ? styles.familyCard : ''} ${departed ? styles.checkedOut : card.arrived ? styles.checkedIn : styles.waiting} ${activeFamily === item.id ? styles.selectedFamily : ''}`}>
       <div className={horizontal ? styles.cardArrivalTime : styles.arrivalTime}>{booked ? <><strong>{timeLabel(booked.slot.starts_at)}</strong>{query.trim() && <span>{new Date(booked.slot.starts_at).toLocaleDateString('en-US', {timeZone:'America/New_York',month:'short',day:'numeric'})}</span>}</> : <span>Walk-in</span>}</div>
       <div className={styles.familySummary}>
-        <FamilyStaffFlags flags={privateFlags.flags[item.id]} />
         <h3>{item.name || personName(item.people.find(person => person.role === 'adult') || item.people[0] || { id: '', first_name: 'Family', last_name: null, role: '', birthdate: null })}</h3>
         {children && <p className={styles.childNames}>{children}</p>}
+        <FamilyStaffFlags flags={privateFlags.flags[item.id]} />
+        <FamilyStaffNotesQuickEdit familyId={item.id} familyName={item.name || 'Family'} />
         <div className={styles.familyStatus}><span>{present.length ? isToday ? `Checked in · ${present.length} guests here` : 'Checked in on this date' : departed ? 'Checked out' : 'Not checked in'}</span>
           {card.reservation && !card.completed && card.checkedChildren > 0 && <span>{card.checkedChildren}/{card.expectedChildren} children checked in</span>}{payment && <span>{payment}</span>}{item.waiver_status !== 'completed' && <span className={styles.waiverNeeded}>Waiver needed</span>}
         </div>
       </div>
       <div className={styles.familyActions}>
-        <FamilyStaffNotesQuickEdit familyId={item.id} familyName={item.name || 'Family'} />
         {present.length > 0 && <>
           <button className={styles.rowCheckout} aria-label={`Check out family (${present.length})`} disabled={!isToday || locked || loading || !paymentsReady} onClick={() => void checkOutFamily(item.id, present.map(visit => visit.id))}>{checkingOut === item.id ? 'Saving…' : 'Check out'}</button>
           <button className={styles.rowOpen} aria-label={`Check out without time (${present.length})`} title="Use when the family has already left and the departure time is unknown. Excluded from stay statistics." disabled={!isToday || locked || loading || !paymentsReady} onClick={() => void checkOutFamily(item.id, present.map(visit => visit.id), true)}>Check out without time</button>

@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useState } from 'react';
 
-type Flags = { household_id: string; support_flag: boolean; concern_flag: boolean };
+type Flags = { household_id: string; support_flag: boolean; concern_flag: boolean; preview?: string };
 
 export function useFamilyStaffFlags(ids: string[], refresh = 0): { flags: Record<string, Flags>; error: string } {
   const key = [...new Set(ids)].sort().join(',');
@@ -38,10 +38,8 @@ export function useFamilyStaffFlags(ids: string[], refresh = 0): { flags: Record
 }
 
 export default function FamilyStaffFlags({ flags }: { flags?: Flags }) {
-  if (!flags?.support_flag && !flags?.concern_flag) return null;
-  return <p aria-label="Staff-only family flags" style={{ fontWeight: 700, color: '#51317e' }}>
-    {flags.support_flag && <span>◉ Support / accessibility · </span>}
-    {flags.concern_flag && <span>⚠ Attention / follow-up · </span>}
-    <small>Staff only</small>
+  if (!flags?.preview && !flags?.support_flag && !flags?.concern_flag) return null;
+  return <p aria-label="Staff-only family notes" style={{ margin: '4px 0', fontSize: 12, lineHeight: 1.4, fontWeight: 400, color: '#756581', overflowWrap: 'anywhere' }}>
+    {flags.preview || [flags.support_flag && 'Support / accessibility', flags.concern_flag && 'Attention / follow-up'].filter(Boolean).join(' · ')}
   </p>;
 }
