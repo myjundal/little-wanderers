@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import StaffToolNav from '@/components/staff/StaffToolNav';
+import FamilyStaffFlags, { useFamilyStaffFlags } from '@/components/staff/FamilyStaffFlags';
 import { useOperatorAccess } from '@/lib/use-owner-dashboard-access';
 
 type FamilyItem = {
@@ -31,6 +32,7 @@ export default function StaffFamiliesPage() {
   const [total, setTotal] = useState<number | null>(null);
   const [query, setQuery] = useState('');
   const [items, setItems] = useState<FamilyItem[]>([]);
+  const privateFlags = useFamilyStaffFlags(items.map(item => item.household_id));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [matching, setMatching] = useState(0);
@@ -84,9 +86,11 @@ export default function StaffFamiliesPage() {
       />
 
       {!loading && !error && <p>Showing {items.length} of {matching} {query.trim() ? 'matching ' : ''}families.{matching > items.length && ' Search by name, phone or email to find a family.'}</p>}
+      {privateFlags.error && <p role="alert">{privateFlags.error}</p>}
       <section style={{ marginTop: 16, display: 'grid', gap: 12 }}>
         {error ? <p role="alert">{error}</p> : loading ? <p>Loading families…</p> : items.length === 0 ? <p>No families found.</p> : items.map((item) => (
           <article key={item.household_id} style={{ border: '1px solid #eadfff', borderRadius: 18, padding: 14, background: '#fff' }}>
+            <FamilyStaffFlags flags={privateFlags.flags[item.household_id]} />
             <h3 style={{ margin: 0, color: '#4f3f82' }}>{item.guardian_name}</h3>
             <p style={{ margin: '6px 0', color: '#6d6480' }}>Phone: {item.phone ?? '-'} · Email: {item.email ?? '-'}</p>
             <p style={{ margin: '6px 0', color: '#6d6480' }}>

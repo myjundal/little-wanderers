@@ -10,6 +10,12 @@ export function loadModule(filename, mocks = {}, globals = {}) {
   }).outputText;
   vm.runInNewContext(source, {
     exports, require: name => {
+      // Private notes have their own authorization/database tests; unrelated
+      // page tests do not run their network requests or nested React hooks.
+      if (!(name in mocks) && name === '@/components/staff/FamilyStaffNotes') return () => null;
+      if (!(name in mocks) && name === '@/components/staff/FamilyStaffFlags') return {
+        __esModule: true, default: () => null, useFamilyStaffFlags: () => ({ flags: {}, error: '' }),
+      };
       if (!(name in mocks) && name === '@/lib/visible-polling') return {
         startVisiblePolling: (refresh, interval, { immediate = true } = {}) => {
           const run = () => { if (!globals.document?.hidden) void refresh(); };

@@ -3,6 +3,8 @@ import { startVisiblePolling } from '@/lib/visible-polling';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import StaffToolNav from '@/components/staff/StaffToolNav';
+import FamilyStaffNotes from '@/components/staff/FamilyStaffNotes';
+import FamilyStaffFlags, { useFamilyStaffFlags } from '@/components/staff/FamilyStaffFlags';
 import StaffDashboard from '@/components/staff/StaffDashboard';
 import { arrivalGroups, familyArrival, childAgeOn, type ArrivalCard, type DeskPerson, type DeskFamily } from '@/lib/admission-arrivals';
 import { admissionDate, admissionTime, stayLabel, stayMinutes } from '@/lib/admission-stays';
@@ -42,6 +44,7 @@ export default function StaffCheckinPage() {
   const [deskError, setDeskError] = useState('');
   const [truncated, setTruncated] = useState(false);
   const [deskRefresh, setDeskRefresh] = useState(0);
+  const privateFlags = useFamilyStaffFlags(families.map(item => item.id), deskRefresh);
   const [activeFamily, setActiveFamily] = useState('');
   const [message, setMessage] = useState('Find a family, select who is visiting, then check in and take payment.');
   const [enabled, setEnabled] = useState(false);
@@ -484,6 +487,7 @@ export default function StaffCheckinPage() {
     return <article key={card.reservation?.id ?? item.id} data-family-id={item.id} data-arrival-state={departed ? 'checked-out' : card.arrived ? 'checked-in' : 'waiting'} className={`${styles.familyRow} ${horizontal ? styles.familyCard : ''} ${departed ? styles.checkedOut : card.arrived ? styles.checkedIn : styles.waiting} ${activeFamily === item.id ? styles.selectedFamily : ''}`}>
       <div className={horizontal ? styles.cardArrivalTime : styles.arrivalTime}>{booked ? <><strong>{timeLabel(booked.slot.starts_at)}</strong>{query.trim() && <span>{new Date(booked.slot.starts_at).toLocaleDateString('en-US', {timeZone:'America/New_York',month:'short',day:'numeric'})}</span>}</> : <span>Walk-in</span>}</div>
       <div className={styles.familySummary}>
+        <FamilyStaffFlags flags={privateFlags.flags[item.id]} />
         <h3>{item.name || personName(item.people.find(person => person.role === 'adult') || item.people[0] || { id: '', first_name: 'Family', last_name: null, role: '', birthdate: null })}</h3>
         {children && <p className={styles.childNames}>{children}</p>}
         <div className={styles.familyStatus}><span>{present.length ? isToday ? `Checked in · ${present.length} guests here` : 'Checked in on this date' : departed ? 'Checked out' : 'Not checked in'}</span>
@@ -530,6 +534,7 @@ export default function StaffCheckinPage() {
       </div>
       {!isToday && <p className={styles.boardNote}>Viewing {dateLabel(`${deskDate}T12:00:00Z`)}. Check-in status is for this date. Past visits can be reviewed and invoiced below. Return to today for check-in or counter payment.</p>}
       {deskError && <p role="alert">{deskError}</p>}
+      {privateFlags.error && <p role="alert">{privateFlags.error}</p>}
       {deskLoading ? <p role="status">Loading families…</p> : <>
         {truncated && <p>Many matches found. Enter a more specific name or email to narrow the list.</p>}
         {!families.length && !deskError && <p>{query.trim() ? 'No families found. Try another name, email, or phone.' : 'No reservations or visitors on this date. Search by name to find a family.'}</p>}
@@ -549,6 +554,7 @@ export default function StaffCheckinPage() {
     </section>
     {family && <section ref={visitingFamily} style={{ ...panel, scrollMarginTop: 120 }} aria-label="Visiting family members">
       <h2>{family.name || 'Selected family'}</h2>
+      <FamilyStaffNotes key={family.id} familyId={family.id} onSaved={() => setDeskRefresh(value => value + 1)} />
       <p><Link href={`/staff/families/${family.id}`}>Open family details / edit people</Link> · <Link href="/waiver" target="_blank">Family waiver</Link></p>
       <p><button disabled={locked || connectingCustomer} onClick={() => void connectSquareCustomer()}>{connectingCustomer ? 'Connecting Square customer…' : 'Connect Square customer for purchases'}</button></p>
       {squareCustomerMessage && <p role="status">{squareCustomerMessage}</p>}
