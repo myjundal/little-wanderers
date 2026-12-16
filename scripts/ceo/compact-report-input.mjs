@@ -1,0 +1,34 @@
+// Offline projection only: no provider calls, source writes or report publication.
+// node scripts/ceo/compact-report-input.mjs index.json key start end report.json
+import fs from 'node:fs';
+import {createHash} from 'node:crypto';
+import {pathToFileURL} from 'node:url';
+
+export function compactIndex(index){
+ if(!index||index.report_type!=='Report_Index'||index.synthetic!==false||index.report_classification!=='actual'||!index.latest||!Array.isArray(index.history))throw Error('INVALID_ACTUAL_INDEX');
+ const {history,...current}=index;
+ return {...current,history_entries:history.length,history_location:'Canonical Report_Index.json; history unchanged'};
+}
+
+export function validatedReportInput(index,key,period,bytes){
+ compactIndex(index);
+ const entry=index.latest[key];
+ if(!entry||entry.period?.start!==period.start||entry.period?.end!==period.end)throw Error('EXACT_PERIOD_UNAVAILABLE');
+ const file=entry.files?.find(f=>f.format==='json');
+ if(!file||!/^[a-f0-9]{64}$/.test(file.sha256)||createHash('sha256').update(bytes).digest('hex')!==file.sha256)throw Error('REPORT_CHECKSUM_MISMATCH');
+ const report=JSON.parse(bytes.toString('utf8'));
+ if(entry.classification!=='actual'||entry.synthetic!==false||report.report_classification!=='actual'||report.synthetic!==false||key!==report.report_type+'/'+report.cadence||report.reporting_period?.start!==period.start||report.reporting_period?.end!==period.end)throw Error('REPORT_IDENTITY_MISMATCH');
+ for(const field of ['generation_timestamp','data_freshness','reconciliation_status','missing_data','known_limitations','metric_definition_version','approved_target_version'])if(!(field in report))throw Error('REPORT_METADATA_MISSING:'+field);
+ if(!Number.isFinite(Date.parse(report.generation_timestamp))||!Array.isArray(report.missing_data)||!Array.isArray(report.known_limitations)||!Array.isArray(report.data_freshness?.sources)||!report.data_freshness?.date_coverage)throw Error('REPORT_METADATA_INVALID');
+ // Keep every metric and limitation. Compact JSON removes formatting overhead,
+ // not financial evidence. A checksum proves identity, not completeness/close.
+ return {schema_version:'lw-reporting-input-1',validation:{sha256_verified:true,exact_period_verified:true,financial_close_verified:false,freshness_requires_review:true},index_updated_at:index.index_updated_at,source:{key,period,file,source_hash:entry.source_hash,content_hash:entry.content_hash??null,last_checked_at:entry.last_checked_at??null,latest_validation:entry.latest_validation??null},report};
+}
+
+if(typeof process!=='undefined'&&process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ const [indexPath,key,start,end,reportPath]=process.argv.slice(2);
+ if(!indexPath)throw Error('Expected index.json [key start end report.json]');
+ const index=JSON.parse(fs.readFileSync(indexPath,'utf8'));
+ if(key&&(!start||!end||!reportPath))throw Error('Exact key, start, end and report.json are required');
+ console.log(JSON.stringify(key?validatedReportInput(index,key,{start,end},fs.readFileSync(reportPath)):compactIndex(index)));
+}

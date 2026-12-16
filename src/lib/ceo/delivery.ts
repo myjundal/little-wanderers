@@ -9,6 +9,7 @@ import {loadFinanceRevision} from '@/lib/ceo/finance/store';
 import {digest} from '@/lib/ceo/finance/ledger';
 import {initiativeSchema} from '@/lib/ceo/validation';
 import {PrivateDriveClient,DriveFailure,type DriveSettings} from '@/lib/ceo/drive-client';
+import {reportContentHash} from '@/lib/ceo/report-content';
 
 type Payload={schema_version:string;report_type:string;cadence:string;reporting_period:Period;generation_timestamp:string;synthetic:boolean;report_classification:string;report_status:string;[key:string]:unknown};
 type FileLink={format:string;id:string;url:string;sha256:string;drive_file_id?:string;drive_url?:string};
@@ -28,10 +29,10 @@ function base(report:Report,type:string,cadence:string=report.cadence,period=rep
 }
 const safeMetric=(m:Report['metrics'][number])=>({id:m.id,label:m.label,value:m.value,unit:m.unit,quality:m.quality,numerator:m.numerator,denominator:m.denominator,prior:m.prior,target:null,note:m.note});
 function operational(report:Report){const value=base(report,'Operational_Performance');value.metrics=report.metrics.filter(m=>!m.id.startsWith('FIN_')).map(safeMetric);value.missing_data=['Paid payroll and scheduled-hour reconciliation','Verified membership lifecycle/MRR and paid class fill','Complete safety/service and founder routine-time records'];return value;}
-function finance(report:Report,cadence:string=report.cadence,financial=report.financial_ledger?.report){
+function finance(report:Report,cadence:string=report.cadence,financial=report.financial_ledger?.report,sourceVersion=report.financial_ledger?.content_hash??null){
  if(!financial)throw new DriveFailure('CANONICAL_FINANCE_REPORT_MISSING');
  const value=base(report,'Financial_Performance',cadence,financial.period),data=aggregateExport(financial);
- return {...value,source_systems:[...new Set([...value.source_systems as string[],...data.source_systems])],reconciliation_status:data.reconciliation,metrics:data.metrics,revenue_by_stream:data.revenue_by_stream,cash_bridge:data.cash_bridge,cash_forecast:data.forecast,missing_data:data.missing_data,exceptions:data.exceptions};
+ return {...value,source_versions:{financial_ledger:sourceVersion},source_systems:[...new Set([...value.source_systems as string[],...data.source_systems])],reconciliation_status:data.reconciliation,metrics:data.metrics,revenue_by_stream:data.revenue_by_stream,cash_bridge:data.cash_bridge,cash_forecast:data.forecast,missing_data:data.missing_data,exceptions:data.exceptions};
 }
 function initiativeAggregate(raw:unknown){
  const r=initiativeSchema.parse(raw);let title=r.hypothesis;
@@ -43,8 +44,8 @@ export async function deliveryPayloads(admin:SupabaseClient,report:Report):Promi
  const kind=report.report_type;
  if(kind==='daily_financial'){
   const values=[finance(report)],closed=shiftDay(dateKey(report.as_of),-1),snapshot=await loadFinanceRevision(admin),mtd={start:periodFor('monthly',closed).start,end:closed};
-  values.push(finance(report,'mtd',financialReport(snapshot.dataset,mtd,report.as_of)));
-  values.push(finance(report,'monthly',financialReport(snapshot.dataset,lastClosedPeriod('monthly',new Date(report.as_of)),report.as_of)));
+  values.push(finance(report,'mtd',financialReport(snapshot.dataset,mtd,report.as_of),snapshot.content_hash));
+  values.push(finance(report,'monthly',financialReport(snapshot.dataset,lastClosedPeriod('monthly',new Date(report.as_of)),report.as_of),snapshot.content_hash));
   return values;
  }
  if(kind==='daily_operational')return [operational(report)];
@@ -65,11 +66,25 @@ export async function commitPayloads(client:PrivateDriveClient,payloads:Payload[
  for(const p of payloads){
   const sourceHash=digest(p),key=p.report_type+'/'+p.cadence;
   if(index.history.some(e=>e.source_hash===sourceHash))continue;
+  const contentHash=reportContentHash(p);
+  // Compare only the newest revision of this exact period. Comparing any older
+  // revision would incorrectly suppress a real A -> B -> A correction.
+  const previous=index.history.filter(e=>e.report_type===p.report_type&&e.cadence===p.cadence&&e.period.start===p.reporting_period.start&&e.period.end===p.reporting_period.end).reduce<Entry|undefined>((last,e)=>!last||e.generated_at>=last.generated_at?e:last,undefined);
+  if(previous?.content_hash===contentHash){
+   const latest=index.latest[key];
+   if(latest?.source_hash===previous.source_hash&&p.generation_timestamp>String(latest.last_checked_at??latest.generated_at)){
+    // Immutable files/history retain original timestamps and checksums. Current
+    // validation is separate; it never claims a newer source fetch than supplied.
+    index.latest[key]={...latest,last_checked_at:p.generation_timestamp,latest_validation:{generation_timestamp:p.generation_timestamp,data_freshness:p.data_freshness,delivery_deadline_at:p.delivery_deadline_at}};
+    changed=true;
+   }
+   continue;
+  }
   const stem=`LW_${p.report_type}_${p.cadence}_${p.reporting_period.start}_${p.reporting_period.end}_${sourceHash.slice(0,16)}`;
   const json=JSON.stringify(p,null,2)+'\n',md=`# ${p.synthetic?'SYNTHETIC — ':''}${p.report_type}\n\n${p.reporting_period.start} ~ ${p.reporting_period.end} · America/New_York\n\nGenerated ${p.generation_timestamp} · ${p.report_classification} / ${p.report_status}\n\nMissing data is not zero. Receipt subtotals are not profit or bank cash.\n\n\`\`\`json\n${json}\`\`\`\n`;
   const files:FileLink[]=[];
   for(const [format,mime,text]of [['json','application/json',json],['md','text/markdown',md]] as const){const uploaded=await client.uploadImmutable(stem+'.'+format,mime,text);files.push({format,...uploaded,drive_file_id:uploaded.id,drive_url:uploaded.url});}
-  const entry:Entry={report_type:p.report_type,cadence:p.cadence,period:p.reporting_period,generated_at:p.generation_timestamp,source_hash:sourceHash,classification:p.report_classification,status:p.report_status,synthetic:p.synthetic,publication_status:'published_private_drive',drive_file_url:files.find(f=>f.format==='md')?.url,delivery_verified_at:new Date().toISOString(),delivery_late:typeof p.delivery_deadline_at==='string'?Date.now()>Date.parse(p.delivery_deadline_at):null,files};
+  const entry:Entry={report_type:p.report_type,cadence:p.cadence,period:p.reporting_period,generated_at:p.generation_timestamp,source_hash:sourceHash,content_hash:contentHash,content_hash_version:'lw-report-content-1',last_checked_at:p.generation_timestamp,latest_validation:{generation_timestamp:p.generation_timestamp,data_freshness:p.data_freshness,delivery_deadline_at:p.delivery_deadline_at},classification:p.report_classification,status:p.report_status,synthetic:p.synthetic,publication_status:'published_private_drive',drive_file_url:files.find(f=>f.format==='md')?.url,delivery_verified_at:new Date().toISOString(),delivery_late:typeof p.delivery_deadline_at==='string'?Date.now()>Date.parse(p.delivery_deadline_at):null,files};
   index.history.push(entry);const old=index.latest[key];
   if(!old||old.period.end<entry.period.end||(old.period.end===entry.period.end&&old.generated_at<=entry.generated_at))index.latest[key]=entry;
   changed=true;
@@ -82,7 +97,8 @@ export async function commitPayloads(client:PrivateDriveClient,payloads:Payload[
   index.reporting_period={start:closed,end:closed};index.generated_at=index.index_updated_at;index.run_id='hosted-index-'+index.index_updated_at;
   index.source_systems=['Approved hosted reporting publisher; individual source systems are recorded in each report.'];
   index.missing_data=['Financial and operational source limitations remain as documented in each report.'];
-  index.known_limitations=['Financial results remain partial/unreconciled; missing values are not zero.','Latest entries may cover different periods; verify each report period, source freshness and limitations.','Private publication does not confirm scheduled Business task execution.'];
+  index.known_limitations=['Financial results remain partial/unreconciled; missing values are not zero.','Latest entries may cover different periods; verify each report period, source freshness and limitations.','Unchanged report files retain original generation timestamps. latest_validation records a separate observation, including source freshness, not a new report or financial close.','Private publication does not confirm scheduled Business task execution.'];
+  index.retrieval_rule='Resolve exact report_type/cadence and reporting period; verify actual classification, synthetic false and JSON SHA-256. When latest_validation exists, inspect its source fetched_at, complete/stale flags and date coverage alongside the immutable report; last_checked_at alone does not prove freshness. Retain original generation times, historical revisions and null/missing values.';
   index.publication={state:'published_private_drive',current_writer:'approved_server_publisher',verified_upload_and_readback:true};
   const markdown=['# '+(index.synthetic?'SYNTHETIC — ':'')+'Report Index','',String(index.index_updated_at)+' · '+(index.synthetic?'synthetic test only':'actual / provisional; missing data is not zero'),'', '| Report | Period | Private files |','|---|---|---|',...Object.entries(index.latest).map(([key,e])=>`| ${key} | ${e.period.start} ~ ${e.period.end} | ${e.files.map(f=>`[${f.format}](${f.url??f.drive_url})`).join(' · ')} |`),'','Historical revisions, source freshness and limitations are retained in the JSON index and each report.'].join('\n');
   await client.replaceMarkdownIndex(markdown+'\n');
