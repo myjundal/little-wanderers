@@ -1,10 +1,10 @@
-# Reporting cost controls — review candidate, not deployed
+# Reporting cost controls
 
 Keep real measurements, source URLs, business results, usage records and audit
 findings in ignored private storage. This document describes generic behavior.
 No new service, dependency, schedule, subscription or paid API is required.
 
-## Prepared changes
+## Implemented behavior
 
 `report-content.ts` defines a separate, versioned content hash. It excludes only
 the report generation clock, package delivery deadline, valid source fetch clocks

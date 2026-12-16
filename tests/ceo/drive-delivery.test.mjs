@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {loadSquareModules} from '../helpers/admission-pos-harness.mjs';
+import {validatedReportInput} from '../../scripts/ceo/compact-report-input.mjs';
 const folder='synthetic-folder-0001',indexId='synthetic-index-0001';
 const md5=text=>createHash('md5').update(text).digest('hex');
 function fixture({synthetic=false,publicAccess=false,scope='https://www.googleapis.com/auth/drive.file'}={}){
@@ -110,4 +111,20 @@ test('financial delivery identifies the exact canonical ledger version without f
  const report={as_of:payload.generation_timestamp,period:payload.reporting_period,cadence:'weekly',report_type:'weekly_business',version:'1',sources:[],coverage:{},metrics:[],exceptions:[],financial_ledger:{content_hash:'canonical-ledger-revision',report:financialReport(emptyDataset(),payload.reporting_period,payload.generation_timestamp)}};
  const values=await deliveryPayloads({},report),financial=values.find(v=>v.report_type==='Financial_Performance');
  assert.equal(financial.source_versions.financial_ledger,'canonical-ledger-revision');assert.ok(financial.metrics.some(m=>m.value===null));
+});
+
+test('report consumer verifies reused bytes and sees fresh validation without relabelling immutable generation time',async()=>{
+ const f=fixture(),{commitPayloads}=f.load('src/lib/ceo/delivery.ts');
+ f.files.get(indexId).text=JSON.stringify({latest:{},history:[],synthetic:false,report_type:'Report_Index',report_classification:'actual'});
+ const first={...payload,reconciliation_status:'partial_unreconciled',known_limitations:['Not financial close'],metric_definition_version:'v1',approved_target_version:null,data_freshness:{closed_business_date:'2027-04-01',sources:[{source:'bank',fetched_at:'2027-04-02T08:00:00Z',complete:false,stale:false}],date_coverage:{missing_dates:[]}}};
+ await commitPayloads(f.client,[first],async()=>{});
+ const second=structuredClone(first);second.generation_timestamp='2027-04-03T10:00:00Z';second.data_freshness.sources[0].fetched_at='2027-04-03T08:00:00Z';
+ await commitPayloads(f.client,[second],async()=>{});
+ const index=JSON.parse(f.files.get(indexId).text),key=payload.report_type+'/'+payload.cadence,file=index.latest[key].files.find(f=>f.format==='json');
+ const input=validatedReportInput(index,key,payload.reporting_period,Buffer.from(f.files.get(file.id).text));
+ assert.equal(f.counts().creates,2);assert.equal(input.report.generation_timestamp,first.generation_timestamp);
+ assert.equal(input.source.latest_validation.generation_timestamp,second.generation_timestamp);
+ assert.equal(input.source.latest_validation.data_freshness.sources[0].complete,false);
+ assert.equal(input.validation.financial_close_verified,false);assert.equal(input.validation.freshness_requires_review,true);
+ assert.match(index.retrieval_rule,/last_checked_at alone does not prove freshness/);
 });
