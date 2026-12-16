@@ -8,6 +8,8 @@ The staff-only checkout API validates one household, real check-in IDs, and toda
 
 The desk refreshes arrivals and departures every minute when no admission/payment operation is running, and on returning to the page. Current elapsed times update every minute. A failed departure read disables checkout until current status is available. A saved checkout whose follow-up refresh fails remains safe to retry.
 
+The family card keeps the regular **Check out** button visible. **Check out without recording time** is in the top-right **⋯** menu, above **Edit flags & notes**, and acts immediately without a confirmation dialog. Use it only when departure time is unknown; those visits are excluded from stay duration statistics.
+
 ## Statistics
 
 Reports accept Eastern date ranges up to 93 days and read all check-in pages, with a 15,000-record safety bound that asks for a shorter range instead of returning partial statistics. Checkout times are loaded by deterministic event ID.
