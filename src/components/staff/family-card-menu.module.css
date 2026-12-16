@@ -1,6 +1,7 @@
 .container { position: absolute; top: 8px; right: 8px; z-index: 2; }
 .container:has(.actions) { z-index: 3; }
-.trigger { display: block; width: 30px; height: 30px; min-height: 30px; padding: 0; border: 1px solid #ded5e8; border-radius: 8px; background: #fff; color: #654879; font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer; }
+.container .trigger { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; width: 30px; min-width: 30px; height: 30px; min-height: 30px; padding: 0; border: 1px solid #ded5e8; border-radius: 50%; background: #fff; color: #654879; line-height: 1; cursor: pointer; }
+.trigger svg { display: block; flex-shrink: 0; }
 .actions { position: absolute; top: 34px; right: 0; width: 210px; max-width: calc(100vw - 48px); padding: 4px; background: #fff; border: 1px solid #ded5e8; border-radius: 10px; box-shadow: 0 6px 20px #34214326; }
 .actions button { display: block; width: 100%; min-height: 44px; padding: 10px; border: 0; border-radius: 6px; background: #fff; color: #503975; font: inherit; font-size: 14px; line-height: 1.4; text-align: left; cursor: pointer; }
 .actions button:hover:not(:disabled) { background: #f2edf7; }
