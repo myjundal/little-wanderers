@@ -172,7 +172,7 @@ function uiHarness({ waiver = 'completed', failPerson = '', failRefresh = false,
     return Response.json(snapshot);
   };
   const logic = loadModule('src/lib/admission-pos-ui.ts');
-  const page = loadModule('src/app/staff/checkin/page.tsx', { react, 'next/link': 'a', '@/components/staff/AdmissionVisits': 'admission-visits', '@/components/staff/AdmissionStayStatistics': 'admission-statistics', '@/components/staff/AdmissionHelp': 'admission-help', '@/components/staff/AdmissionEmailInvoice': 'admission-email-invoice', '@/components/staff/StaffToolNav': 'nav', '@/components/staff/StaffDashboard': 'occupancy-controls', '@/components/staff/OpenPlayReservationsAdmin': 'reservations-admin', '@/lib/use-owner-dashboard-access': { useOperatorAccess: () => ({ role }) }, './checkin.module.css': { default: {} }, '@/lib/admission-stays': loadModule('src/lib/admission-stays.ts', { '@/lib/admission-pos-ui': logic }), '@/lib/admission-payment-status': loadModule('src/lib/admission-payment-status.ts'), '@/lib/admission-pos-ui': logic, '@/lib/admission-arrivals': loadSquareModules().load('src/lib/admission-arrivals.ts') }, {
+  const page = loadModule('src/app/staff/checkin/page.tsx', { react, 'next/link': 'a', '@/components/staff/FamilyStaffNotesQuickEdit': 'family-card-menu', '@/components/staff/AdmissionVisits': 'admission-visits', '@/components/staff/AdmissionStayStatistics': 'admission-statistics', '@/components/staff/AdmissionHelp': 'admission-help', '@/components/staff/AdmissionEmailInvoice': 'admission-email-invoice', '@/components/staff/StaffToolNav': 'nav', '@/components/staff/StaffDashboard': 'occupancy-controls', '@/components/staff/OpenPlayReservationsAdmin': 'reservations-admin', '@/lib/use-owner-dashboard-access': { useOperatorAccess: () => ({ role }) }, './checkin.module.css': { default: {} }, '@/lib/admission-stays': loadModule('src/lib/admission-stays.ts', { '@/lib/admission-pos-ui': logic }), '@/lib/admission-payment-status': loadModule('src/lib/admission-payment-status.ts'), '@/lib/admission-pos-ui': logic, '@/lib/admission-arrivals': loadSquareModules().load('src/lib/admission-arrivals.ts') }, {
     React, fetch, AbortController, Date: class extends Date { constructor(value) { super(value ?? '2026-11-11T15:00:00Z'); } static now() { return Date.parse('2026-11-11T15:00:00Z'); } },
     document: { visibilityState: 'visible', addEventListener(name, fn) { listeners[name] = fn; }, removeEventListener(name) { delete listeners[name]; } },
     navigator: { userAgent: 'iPad', standalone: homeScreen },
@@ -682,7 +682,9 @@ test('check out without time sends an explicit choice, prevents repeat checkout,
   h.button('Select everyone remaining').props.onClick(); await h.flush();
   await h.button('Check in 2').props.onClick(); await h.flush();
   await h.button('Back to desk').props.onClick(); await h.flush();
-  const unknownCheckout = h.button('Check out without time (2)').props.onClick;
+  assert.equal(h.button('Check out without time'), undefined);
+  const unknownCheckout = h.nodes().find(node => node.type === 'family-card-menu' && node.props.onCheckoutWithoutTime)?.props.onCheckoutWithoutTime;
+  assert.equal(typeof unknownCheckout, 'function');
   const timedCheckout = h.button('Check out family (2)').props.onClick;
   unknownCheckout(); timedCheckout(); unknownCheckout();
   await h.flush();

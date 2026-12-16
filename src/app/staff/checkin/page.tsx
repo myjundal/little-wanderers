@@ -491,7 +491,9 @@ export default function StaffCheckinPage() {
         <h3>{item.name || personName(item.people.find(person => person.role === 'adult') || item.people[0] || { id: '', first_name: 'Family', last_name: null, role: '', birthdate: null })}</h3>
         {children && <p className={styles.childNames}>{children}</p>}
         <FamilyStaffFlags flags={privateFlags.flags[item.id]} />
-        <FamilyStaffNotesQuickEdit familyId={item.id} familyName={item.name || 'Family'} />
+        <FamilyStaffNotesQuickEdit familyId={item.id} familyName={item.name || 'Family'}
+          onCheckoutWithoutTime={present.length ? () => void checkOutFamily(item.id, present.map(visit => visit.id), true) : undefined}
+          checkoutDisabled={!isToday || locked || loading || !paymentsReady} />
         <div className={styles.familyStatus}><span>{present.length ? isToday ? `Checked in · ${present.length} guests here` : 'Checked in on this date' : departed ? 'Checked out' : 'Not checked in'}</span>
           {card.reservation && !card.completed && card.checkedChildren > 0 && <span>{card.checkedChildren}/{card.expectedChildren} children checked in</span>}{payment && <span>{payment}</span>}{item.waiver_status !== 'completed' && <span className={styles.waiverNeeded}>Waiver needed</span>}
         </div>
@@ -499,7 +501,6 @@ export default function StaffCheckinPage() {
       <div className={styles.familyActions}>
         {present.length > 0 && <>
           <button className={styles.rowCheckout} aria-label={`Check out family (${present.length})`} disabled={!isToday || locked || loading || !paymentsReady} onClick={() => void checkOutFamily(item.id, present.map(visit => visit.id))}>{checkingOut === item.id ? 'Saving…' : 'Check out'}</button>
-          <button className={styles.rowOpen} aria-label={`Check out without time (${present.length})`} title="Use when the family has already left and the departure time is unknown. Excluded from stay statistics." disabled={!isToday || locked || loading || !paymentsReady} onClick={() => void checkOutFamily(item.id, present.map(visit => visit.id), true)}>Check out without time</button>
         </>}
         <button className={styles.rowOpen} aria-label={todayVisits.length ? 'Open family / payment' : 'Choose family'} disabled={!isToday || locked} onClick={() => void openFamily(item.id)}>Open</button>
       </div>
