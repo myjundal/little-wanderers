@@ -6,7 +6,9 @@ import { PGlite } from '@electric-sql/pglite';
 const migration = await readFile(new URL('../db/migrations/20261213_party_open_play_capacity.sql', import.meta.url), 'utf8');
 const morningMigration = await readFile(new URL('../db/migrations/20261216_morning_party_arrival_capacity.sql', import.meta.url), 'utf8');
 
-test('morning party days limit arrivals from 9 AM to four, restore normal limits, and retain existing bookings', async () => {
+const leadInMigration = await readFile(new URL('../db/migrations/20261216_party_arrival_lead_in_limits.sql', import.meta.url), 'utf8');
+
+test('party days allow four in the lead-in hour then three until the party ends, preserving bookings and normal limits', async () => {
   const db = new PGlite();
   try {
     await db.exec(`
@@ -23,20 +25,26 @@ test('morning party days limit arrivals from 9 AM to four, restore normal limits
     `);
     await db.exec(migration);
     await db.exec(morningMigration);
+    await db.exec(leadInMigration);
     const caps = async day => (await db.query('select capacity_children as cap from open_play_reservation_slots where id between $1 and $2 order by id',[day*100+9,day*100+17])).rows.map(s=>s.cap);
-    assert.deepEqual(await caps(5),[4,4,4,4,8,8,3,3,8]);
+    assert.deepEqual(await caps(5),[4,3,3,3,3,4,3,3,3]);
     assert.deepEqual(await caps(6),[8,8,8,8,8,8,8,8,8]);
     assert.deepEqual((await db.query('select * from open_play_reservations')).rows,[{id:1,slot_id:509,child_count:5,status:'reserved'}]);
     await db.exec("update open_play_reservation_slots set status='closed',capacity_children=2 where id=510;");
     assert.equal((await db.query('select capacity_children from open_play_reservation_slots where id=510')).rows[0].capacity_children,2);
     await db.exec("update party_bookings set start_time='2030-01-06T10:00-05:00',end_time='2030-01-06T13:00-05:00' where id=1;");
-    assert.deepEqual(await caps(5),[8,2,8,8,8,8,3,3,8]);
-    assert.deepEqual(await caps(6),[4,4,4,4,8,8,8,8,8]);
+    assert.deepEqual(await caps(5),[8,2,8,8,8,4,3,3,3]);
+    assert.deepEqual(await caps(6),[4,3,3,3,8,8,8,8,8]);
     await db.exec("update party_bookings set status='cancelled' where id=1;");
+    assert.deepEqual(await caps(6),[8,8,8,8,8,8,8,8,8]);
+    await db.exec("insert into party_bookings values (4,'2030-01-06T15:00-05:00','2030-01-06T18:00-05:00','confirmed',false);");
+    assert.deepEqual(await caps(6),[8,8,8,8,8,4,3,3,3]);
+    await db.exec("update party_bookings set status='cancelled' where id=4;");
     assert.deepEqual(await caps(6),[8,8,8,8,8,8,8,8,8]);
     await db.exec("insert into party_bookings values (3,'2030-07-06T11:00-04:00','2030-07-06T14:00-04:00','early_access_hold',false); insert into open_play_reservation_slots(id,starts_at,ends_at,capacity_children) values (709,'2030-07-06T09:00-04:00','2030-07-06T10:00-04:00',6);");
     assert.equal((await db.query('select capacity_children from open_play_reservation_slots where id=709')).rows[0].capacity_children,4);
     await db.exec(morningMigration);
+    await db.exec(leadInMigration);
     assert.equal((await db.query('select party_base_capacity_children from open_play_reservation_slots where id=709')).rows[0].party_base_capacity_children,6);
     await db.exec('delete from party_bookings where id=3;');
     assert.equal((await db.query('select capacity_children from open_play_reservation_slots where id=709')).rows[0].capacity_children,6);
