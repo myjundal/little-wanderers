@@ -9,7 +9,7 @@ async function setup(t, payment = { payment_status: 'paid', payment_choice: 'now
   const db = new PGlite(); t.after(() => db.close());
   await db.exec(`create role anon; create role authenticated;
     create function fixture_now() returns timestamptz language sql immutable as $$select '2026-12-05T12:00:00Z'::timestamptz$$;
-    create table open_play_reservation_slots(id uuid primary key default gen_random_uuid(),label text default 'Open Play',starts_at timestamptz,ends_at timestamptz,capacity_children integer default 6,capacity_total integer,status text default 'open',is_soft_opening boolean default true,notes text);
+    create table open_play_reservation_slots(id uuid primary key default gen_random_uuid(),label text default 'Open Play',starts_at timestamptz,ends_at timestamptz,capacity_children integer default 6,capacity_total integer,status text default 'open',is_soft_opening boolean default true,notes text,party_base_capacity_children integer);
     create table open_play_reservations(id uuid primary key default gen_random_uuid(),slot_id uuid,household_id uuid default gen_random_uuid(),created_by_user_id uuid,contact_email text,child_count integer default 1,adult_count integer default 1,child_ids uuid[] default '{}',notes text,status text default 'reserved',cancelled_at timestamptz,status_updated_at timestamptz default fixture_now(),created_at timestamptz default fixture_now(),payment_choice text,payment_status text,amount_cents integer,square_order_id text,square_payment_link_id text,payment_url text,payment_environment text,square_payment_ids text[],paid_at timestamptz);
     create unique index one_active on open_play_reservations(slot_id,household_id) where status <> 'cancelled';`);
   await db.exec(fs.readFileSync('db/migrations/20261016_open_play_capacity_guard.sql', 'utf8').replaceAll('now()', 'fixture_now()'));
@@ -97,4 +97,16 @@ test('a signed-in family can add a reminder address to its paid reservation with
   const after = await h.row();
   assert.equal(after.contact_email, 'parent@example.test');
   for (const key of ['slot_id','payment_status','amount_cents','square_order_id','paid_at']) assert.deepEqual(after[key], h.r[key]);
+});
+
+
+test('moving into a party window requires fresh agreement and records it without changing payment', async t => {
+  const h = await setup(t);
+  await h.db.query('update open_play_reservation_slots set party_base_capacity_children=6 where id=$1', [h.target]);
+  await assert.rejects(h.lib.rescheduleOpenPlay(h.admin, h.r, h.target, undefined, now), /sharing the play space/);
+  assert.equal((await h.row()).slot_id, h.original);
+  await h.lib.rescheduleOpenPlay(h.admin, h.r, h.target, undefined, now, h.target);
+  const moved = await h.row();
+  assert.match(moved.notes, /Shared birthday party acknowledged:/);
+  assert.equal(moved.square_order_id, h.r.square_order_id);
 });

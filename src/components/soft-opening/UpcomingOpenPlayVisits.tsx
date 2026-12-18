@@ -1,4 +1,5 @@
 'use client';
+import { SHARED_PARTY_NOTICE } from '@/lib/open-play-reservations';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { isLastOpenPlayArrival, LAST_OPEN_PLAY_ARRIVAL_NOTICE, getOpenPlayBookingNotice } from '@/lib/open-play-reservations';
@@ -21,6 +22,7 @@ export default function UpcomingOpenPlayVisits({ data: provided, onRefresh, onPa
   const [editing, setEditing] = useState(''), [date, setDate] = useState(''), [slotId, setSlotId] = useState('');
   const [acknowledged, setAcknowledged] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''), [success, setSuccess] = useState('');
   const [emails, setEmails] = useState<Record<string, string>>({});
+  const [partyConfirmed, setPartyConfirmed] = useState(false);
   const data = provided ?? loaded;
   const refresh = useCallback(async () => {
     if (onRefresh) { await onRefresh(); return; }
@@ -36,7 +38,7 @@ export default function UpcomingOpenPlayVisits({ data: provided, onRefresh, onPa
   const privateClosing = selected ? privatePartyClosingToConfirm(selected, data?.private_party_days ?? []) : null;
   const privateDay = data?.private_party_days?.find(row => selected && row.date === day(selected.starts_at));
   const needsAcknowledgment = Boolean(privateClosing || (selected && !privateDay && isLastOpenPlayArrival(selected)));
-  useEffect(() => { setAcknowledged(false); }, [slotId, privateClosing]);
+  useEffect(() => { setAcknowledged(false); setPartyConfirmed(false); }, [slotId, privateClosing, selected?.has_shared_party]);
   useEffect(() => {
     if (!data?.reservations) return;
     const id = new URLSearchParams(window.location.search).get('manage');
@@ -47,7 +49,7 @@ export default function UpcomingOpenPlayVisits({ data: provided, onRefresh, onPa
     setBusy(true); setError(''); setSuccess('');
     try {
       if (preview) { setSuccess('Preview: your reservation has been updated.'); setEditing(''); return; }
-      const response = await fetch(`/api/open-play-reservations/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, ...(action === 'update_contact' ? { contact_email: emails[id] ?? (data?.reservations?.find(row => row.id === id)?.contact_email || data?.contact_email || '') } : {}), ...(action === 'reschedule' ? { slot_id: slotId, ...(privateClosing && acknowledged ? { private_closing_confirmed_at: privateClosing } : {}) } : {}) }) });
+      const response = await fetch(`/api/open-play-reservations/${encodeURIComponent(id)}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, ...(action === 'update_contact' ? { contact_email: emails[id] ?? (data?.reservations?.find(row => row.id === id)?.contact_email || data?.contact_email || '') } : {}), ...(action === 'reschedule' ? { slot_id: slotId, ...(selected?.has_shared_party && partyConfirmed ? { party_overlap_confirmed_slot: selected.id } : {}), ...(privateClosing && acknowledged ? { private_closing_confirmed_at: privateClosing } : {}) } : {}) }) });
       const json = await response.json();
       if (!response.ok || !json.ok) throw new Error(json.error || 'Please try again.');
       setEditing(''); setSlotId('');
@@ -86,9 +88,10 @@ export default function UpcomingOpenPlayVisits({ data: provided, onRefresh, onPa
         <label>New arrival window<select id={`visit-time-${row.id}`} required value={slotId} onChange={event => setSlotId(event.target.value)}><option value="">Choose an arrival window</option>{(data?.slots ?? []).filter(slot => day(slot.starts_at) === date && Date.parse(slot.starts_at) > Date.now() && !slot.is_closed && !slot.is_full && slot.remaining_children >= row.child_count && (slot.remaining_total == null || slot.remaining_total >= row.child_count + row.adult_count) && slot.id !== row.slot!.id && !reservations.some(other => other.id !== row.id && other.slot?.id === slot.id)).map(slot => <option key={slot.id} value={slot.id}>{hour(slot.starts_at)}–{hour(slot.ends_at)} Eastern</option>)}</select></label>
         {selected && getOpenPlayBookingNotice(selected.notes) && <p className={styles.closingNotice}>{getOpenPlayBookingNotice(selected.notes)}</p>}
         {selected && privateDay && <p>Open Play closes at {hour(privateDay.starts_at)} for a private party.</p>}
+        {selected?.has_shared_party && <div className={styles.closingNotice}><p>{SHARED_PARTY_NOTICE}</p><label className={styles.check}><input type="checkbox" required checked={partyConfirmed} onChange={event => setPartyConfirmed(event.target.checked)} />Yes, sharing the play space with birthday party guests works for our family.</label></div>}
         {needsAcknowledgment && <label className={styles.check}><input type="checkbox" required checked={acknowledged} onChange={event => setAcknowledged(event.target.checked)}/>{privateClosing ? `Yes, finishing our visit by ${hour(privateClosing)} works for us.` : LAST_OPEN_PLAY_ARRIVAL_NOTICE}</label>}
         {row.payment_choice !== 'now' && row.payment_status !== 'paid' && <p>Your admission total will reflect your children’s ages and membership coverage on the new date.</p>}
-        <div className={styles.actions}><button type="submit" disabled={busy || !selected || (needsAcknowledgment && !acknowledged)}>{busy ? 'Saving…' : 'Save new date & time'}</button><button type="button" disabled={busy} onClick={() => setEditing('')}>Keep current visit</button></div>
+        <div className={styles.actions}><button type="submit" disabled={busy || !selected || (selected.has_shared_party && !partyConfirmed) || (needsAcknowledgment && !acknowledged)}>{busy ? 'Saving…' : 'Save new date & time'}</button><button type="button" disabled={busy} onClick={() => setEditing('')}>Keep current visit</button></div>
       </form>}
     </section>)}
   </section>;

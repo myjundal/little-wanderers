@@ -37,8 +37,10 @@ export function getOpenPlayBookingNotice(notes?: string | null) {
     .map(line => line.slice('Public notice:'.length).trim()).filter(Boolean).join(' ') || null;
 }
 
-export const OPEN_PLAY_SLOT_SELECT = 'id,label,starts_at,ends_at,capacity_children,capacity_total,status,notes,is_soft_opening,created_at';
+export const OPEN_PLAY_SLOT_SELECT = 'id,label,starts_at,ends_at,capacity_children,capacity_total,status,notes,is_soft_opening,created_at,party_base_capacity_children';
 export const OPEN_PLAY_RESERVATION_SELECT = 'id,slot_id,household_id,created_by_user_id,contact_email,child_count,adult_count,notes,status,cancelled_at,status_updated_at,created_at,child_ids,payment_choice,payment_status,amount_cents,square_order_id,square_payment_link_id,payment_url,payment_environment';
+
+export const SHARED_PARTY_NOTICE = 'A birthday party will be taking place during your visit. Open Play will share the play space with party guests. Is this okay for your family?';
 
 export function isMissingOpenPlayReservationTable(message: string) {
   return /relation .*open_play_reservation|table .*open_play_reservation|schema cache.*open_play_reservation|Could not find the table/i.test(message);

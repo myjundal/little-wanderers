@@ -17,7 +17,7 @@ const NO_STORE_HEADERS = { 'cache-control': 'no-store, max-age=0' };
 export async function PATCH(req: Request, { params: pendingParams }: { params: Promise<{ id: string }> }) {
   const params = await pendingParams;
   try {
-    const body = (await req.json().catch(() => null)) as { action?: string; slot_id?: string; contact_email?: string; private_closing_confirmed_at?: string } | null;
+    const body = (await req.json().catch(() => null)) as { action?: string; slot_id?: string; contact_email?: string; private_closing_confirmed_at?: string; party_overlap_confirmed_slot?: string } | null;
     if (!body || !['cancel', 'reschedule', 'update_contact'].includes(body.action || '')) {
       return NextResponse.json({ ok: false, error: 'invalid action' }, { status: 400, headers: NO_STORE_HEADERS });
     }
@@ -51,7 +51,7 @@ export async function PATCH(req: Request, { params: pendingParams }: { params: P
     }
     if (body.action === 'reschedule') {
       if (!body.slot_id || !isUuid(body.slot_id)) return NextResponse.json({ ok: false, error: 'Choose a valid arrival window.' }, { status: 400, headers: NO_STORE_HEADERS });
-      const updated = await rescheduleOpenPlay(admin, reservation, body.slot_id, body.private_closing_confirmed_at);
+      const updated = await rescheduleOpenPlay(admin, reservation, body.slot_id, body.private_closing_confirmed_at, new Date(), body.party_overlap_confirmed_slot);
       return NextResponse.json({ ok: true, reservation: updated }, { headers: NO_STORE_HEADERS });
     }
     if (body.action === 'update_contact') {

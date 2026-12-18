@@ -23,7 +23,7 @@ test('public availability exposes only calendar fields, honors closure and total
  const ranges=[];const admin={from(){const q={select(){return q;},eq(){return q;},neq(){return q;},gte(key,value){assert.equal(value,constants.PUBLIC_OPEN_PLAY_START);return q;},lt(){return q;},gt(){return q;},in(){return q;},order(){return q;},range(start,end){ranges.push([start,end]);return Promise.resolve({data:start===0?Array.from({length:500},()=>({slot_id:'full',child_count:0,adult_count:1,email:'PRIVATE'})):[{slot_id:'available',child_count:2,adult_count:2}],error:null});},then(resolve){resolve({data:[slot,{...slot,id:'closed',status:'closed'},{...slot,id:'full'}],error:null});}};return q;}};
  const {loadPublicOpenPlaySlots}=loadModule('src/lib/public-open-play.ts',{'@/lib/open-play-reservations':constants,'@/lib/private-party-open-play':{...privacy,readPrivatePartyDays:async()=>[]}});
  const slots=await loadPublicOpenPlaySlots(admin);
- assert.deepEqual(Object.keys(slots[0]).sort(),['id','starts_at','ends_at','remaining_children','capacity_children','is_closed','is_full','is_private_party_blocked','closing_at'].sort());
+ assert.deepEqual(Object.keys(slots[0]).sort(),['id','starts_at','ends_at','remaining_children','capacity_children','is_closed','is_full','is_private_party_blocked','closing_at','has_shared_party'].sort());
  assert.equal(slots[0].remaining_children,5);assert.equal(slots[0].capacity_children,7);assert.equal(slots[1].is_closed,true);assert.equal(slots[2].is_full,true);
  assert.equal(JSON.stringify(slots).includes('PRIVATE'),false);assert.deepEqual(ranges,[[0,499],[500,999]]);
 });
@@ -71,4 +71,13 @@ test('November 22 calendar shows final 1–2 PM arrival and 3 PM closing without
  const html=renderToStaticMarkup(React.createElement(Calendar,{slots}));
  assert.match(html,/Sunday, November 22/);assert.match(html,/Open Play ends at 3 PM/);assert.match(html,/last arrival window on this date is 1 PM–2 PM/);
  assert.doesNotMatch(html,/we close at 6 PM|last arrival window is 4–5 PM/);
+});
+
+test('selected party arrival warns visitors before they continue to sign in', () => {
+ const states=['2026-11-14','2026-11','available'];let index=0;
+ const react={...React,useState:()=>[states[index++],()=>{}]};
+ const Calendar=loadModule('src/components/soft-opening/PublicOpenPlayCalendar.tsx',{'@/lib/open-play-reservations':constants,react,'next/link':'a','./public-open-play.module.css':{}},{React,Intl}).default;
+ const html=renderToStaticMarkup(React.createElement(Calendar,{slots:[{...slot,has_shared_party:true,remaining_children:3,is_closed:false,is_full:false}]}));
+ assert.match(html,/A birthday party will be taking place during your visit/);
+ assert.match(html,/confirm before reserving/);
 });

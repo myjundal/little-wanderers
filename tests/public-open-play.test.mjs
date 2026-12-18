@@ -5,14 +5,14 @@ import { loadModule } from './helpers/class-preregistration-harness.mjs';
 
 const schedule = loadModule('src/lib/open-play-reservations.ts');
 const slotId = '10000000-0000-4000-8000-000000000001';
-function harness({ startsAt = '2026-11-14T14:00:00Z', endsAt = new Date(Date.parse(startsAt) + 3600000).toISOString(), user = { id: 'new-user', email: 'new@example.test' } } = {}) {
+function harness({ startsAt = '2026-11-14T14:00:00Z', endsAt = new Date(Date.parse(startsAt) + 3600000).toISOString(), partyBase = null, user = { id: 'new-user', email: 'new@example.test' } } = {}) {
   const filters = [], writes = [], background = [];
   const admin = { from(table) {
     let inserted;
     const q = { select() { return q; }, eq() { return q; }, neq() { return q; }, gt() { return q; }, lt() { return q; }, order() { return q; }, limit() { return q; },
       gte(key, value) { filters.push([table, key, value]); return q; },
       insert(row) { inserted = row; writes.push(row); return q; },
-      async maybeSingle() { return { error: null, data: table === 'open_play_reservation_slots' ? { id: slotId, starts_at: startsAt, ends_at: endsAt, status: 'open', capacity_children: 5 } : inserted ? { id: 'booking', ...inserted } : null }; },
+      async maybeSingle() { return { error: null, data: table === 'open_play_reservation_slots' ? { id: slotId, starts_at: startsAt, ends_at: endsAt, status: 'open', capacity_children: 5, party_base_capacity_children: partyBase } : inserted ? { id: 'booking', ...inserted } : null }; },
       then(resolve) { resolve({ data: [], error: null }); },
     }; return q;
   } };
@@ -94,5 +94,16 @@ test('direct public and invitation posts reject arrivals after 5 PM from Novembe
     const h = harness({ startsAt: '2026-11-16T21:00:00Z' });
     assert.equal((await h.route.POST({ json: async () => ({ slot_id: slotId, booking_source: source, children: [{ id: 'child' }], adult_count: 1, payment_choice: 'counter' }) })).status, 200);
     await Promise.all(h.background);
+  }
+});
+
+
+test('party reservations reject missing or wrong-slot agreement and persist accepted agreement', async () => {
+  for (const acknowledgment of [undefined, 'different-slot', slotId]) {
+    const h = harness({ partyBase: 6 });
+    const response = await h.route.POST({ json: async () => ({ slot_id: slotId, children: [{ id: 'child' }], payment_choice: 'counter', party_overlap_confirmed_slot: acknowledgment }) });
+    assert.equal(response.status, acknowledgment === slotId ? 200 : 409);
+    if (acknowledgment === slotId) assert.match(h.writes[0].notes, /Shared birthday party acknowledged:/);
+    else { assert.equal((await response.json()).code, 'shared_party_confirmation'); assert.equal(h.writes.length, 0); }
   }
 });
