@@ -10,7 +10,7 @@ const original = slot('original', '2026-12-26T14:00:00Z');
 const target = slot('target', '2026-12-27T15:00:00Z');
 function harness() {
   const data = { ok: true, contact_email: '', slots: [original, target, slot('full', target.starts_at, { is_full: true }), slot('closed', target.starts_at, { is_closed: true }), slot('small', target.starts_at, { remaining_children: 0 }), slot('adults-full', target.starts_at, { remaining_total: 1 })], reservations: [{ id: 'visit', slot_id: original.id, slot: original, status: 'reserved', contact_email: '', child_count: 1, adult_count: 2, payment_status: 'paid', payment_choice: 'now', amount_cents: 1600 }] };
-  const state = [null, 'visit', '2026-12-27', '', false, false, '', '', {}]; let index = 0;
+  const state = [null, 'visit', '2026-12-27', '', false, false, '', '', {}, false]; let index = 0;
   const Clock = class extends Date { constructor(...args) { super(...(args.length ? args : ['2026-12-05T14:00:00Z'])); } static now() { return Date.parse('2026-12-05T14:00:00Z'); } };
   const Component = loadModule('src/components/soft-opening/UpcomingOpenPlayVisits.tsx', { react: { ...React, useCallback: fn => fn, useEffect() {}, useState(initial) { const i = index++; if (!(i in state)) state[i] = initial; return [state[i], value => { state[i] = typeof value === 'function' ? value(state[i]) : value; }]; } }, 'next/link': 'a', './soft-opening.module.css': {}, '@/lib/open-play-reservations': policy, '@/lib/private-party-open-play': privateParty }, { React, Intl, Date: Clock }).default;
   return { data, state, render: () => { index = 0; return Component({ data, preview: true }); } };

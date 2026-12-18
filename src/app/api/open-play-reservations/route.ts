@@ -41,6 +41,7 @@ type ReservationPayload = {
   children?: SoftOpeningPersonInput[];
   payment_choice?: string;
   private_closing_confirmed_at?: string;
+  party_overlap_confirmed_slot?: string;
   contact_email?: string;
 };
 
@@ -136,6 +137,7 @@ export async function GET(req: Request) {
 
       return {
         ...slot,
+        has_shared_party: slot.party_base_capacity_children != null,
         reserved_by_household: activeSlotIds.has(slot.id as string),
         occupancy,
         remaining_children: remainingChildren,
@@ -231,6 +233,13 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: false, code: 'private_closing_confirmation', error: `A private party starts at ${closingLabel}, so Open Play ends then. Please confirm this shorter visit works for your family.` }, { status: 409, headers: NO_STORE_HEADERS });
       }
       notes = [notes, `Early closing acknowledged: Open Play ends at ${closingLabel} on ${getPartyDateKey(slot.starts_at)} for a private party.`].filter(Boolean).join('\n');
+    }
+
+    if (slot.party_base_capacity_children != null) {
+      if (body?.party_overlap_confirmed_slot !== slot.id) {
+        return NextResponse.json({ ok: false, code: 'shared_party_confirmation', error: 'A birthday party will take place during your visit. Please confirm that sharing the play space with party guests is okay for your family.' }, { status: 409, headers: NO_STORE_HEADERS });
+      }
+      notes = [notes, `Shared birthday party acknowledged: ${slot.starts_at}–${slot.ends_at}; confirmed at ${new Date().toISOString()}.`].filter(Boolean).join('\n');
     }
 
     const occupancy = await getReservationOccupancy(context.admin, slotId);

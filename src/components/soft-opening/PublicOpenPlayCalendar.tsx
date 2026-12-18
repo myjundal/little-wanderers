@@ -1,4 +1,5 @@
 'use client';
+import { SHARED_PARTY_NOTICE } from '@/lib/open-play-reservations';
 import Link from 'next/link';
 import { isLastOpenPlayArrival, LAST_OPEN_PLAY_ARRIVAL_NOTICE } from '@/lib/open-play-reservations';
 import { useState } from 'react';
@@ -39,6 +40,7 @@ export default function PublicOpenPlayCalendar({ slots, unavailable = false, onR
       {selected?.booking_notice && <p className={styles.notice} role="status"><strong>{selected.booking_notice}</strong></p>}
       {selected && privateClosing && Date.parse(selected.ends_at) > Date.parse(privateClosing) - 7200000 && <p className={styles.notice} role="status"><strong>A private party starts at {timeLabel(privateClosing)}, so Open Play ends then. Does this shorter visit work for your family? You’ll confirm before reserving.</strong></p>}
       {selected && !privateClosing && isLastOpenPlayArrival(selected) && <p className={styles.notice} role="status"><strong>{LAST_OPEN_PLAY_ARRIVAL_NOTICE}</strong></p>}
+      {selected?.has_shared_party && <p className={styles.notice} role="status"><strong>{SHARED_PARTY_NOTICE}</strong> You’ll confirm before reserving.</p>}
       {selected ? <><Link className={styles.primary} href={`/login?next=${encodeURIComponent(`/landing/open-play?slot=${selected.id}`)}`}>Continue to reserve →</Link><p className={styles.small}>Sign in or create a free account to save this arrival window. No membership needed. Your spot is confirmed after you finish reserving.</p></> : <p className={styles.small}>Browse freely, then choose an arrival time. You’ll sign in or create a free account when you’re ready to reserve.</p>}
     </div>
   </section>;

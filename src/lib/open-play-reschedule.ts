@@ -16,10 +16,10 @@ export class RescheduleError extends Error {
 }
 
 /** Move the original reservation. Its identity, guests and online payment remain intact. */
-export async function rescheduleOpenPlay(admin: SupabaseClient, reservation: Reservation, slotId: string, closingConfirmedAt?: string, now = new Date()) {
+export async function rescheduleOpenPlay(admin: SupabaseClient, reservation: Reservation, slotId: string, closingConfirmedAt?: string, now = new Date(), partyConfirmedSlot?: string) {
   if (reservation.status !== 'reserved') throw new RescheduleError('Only upcoming reserved visits can be changed.');
   if (reservation.payment_status === 'review' || reservation.payment_environment === 'sandbox') throw new RescheduleError('Please contact us to review this reservation before changing it.');
-  const slots = await admin.from('open_play_reservation_slots').select('id,starts_at,ends_at,status,is_soft_opening,notes').in('id', [reservation.slot_id, slotId]);
+  const slots = await admin.from('open_play_reservation_slots').select('id,starts_at,ends_at,status,is_soft_opening,notes,party_base_capacity_children').in('id', [reservation.slot_id, slotId]);
   if (slots.error) throw new Error('Unable to check arrival windows.');
   const current = slots.data?.find(slot => slot.id === reservation.slot_id);
   const target = slots.data?.find(slot => slot.id === slotId);
@@ -27,6 +27,7 @@ export async function rescheduleOpenPlay(admin: SupabaseClient, reservation: Res
   if (!target || target.status !== 'open' || !target.is_soft_opening || Date.parse(target.starts_at) <= now.getTime() || Date.parse(target.starts_at) < Date.parse(PUBLIC_OPEN_PLAY_START) || Date.parse(target.starts_at) >= Date.parse(SOFT_OPENING_END) || !isOpenPlayArrivalAvailable(target)) throw new RescheduleError('Please choose an available future arrival window.');
   const privateDays = await readPrivatePartyDays(admin, [target]);
   if (overlapsPrivateParty(target, privateDays)) throw new RescheduleError('This arrival window is unavailable for a private party. Please choose another time.', 'private_party');
+  if (target.party_base_capacity_children != null && partyConfirmedSlot !== target.id) throw new RescheduleError('Please confirm that sharing the play space with birthday party guests is okay for your family.', 'shared_party_confirmation');
   const closing = privatePartyClosingToConfirm(target, privateDays);
   if (closing && closingConfirmedAt !== closing) throw new RescheduleError('Please confirm the earlier closing time for your new visit.', 'private_closing_confirmation');
   const patch: Record<string, unknown> = { slot_id: target.id, status_updated_at: now.toISOString() };
@@ -39,8 +40,8 @@ export async function rescheduleOpenPlay(admin: SupabaseClient, reservation: Res
     patch.payment_choice = amount === 0 ? 'membership' : 'counter';
   }
   // Replace the old date-specific acknowledgment while retaining the family's notes.
-  const notes = (reservation.notes || '').split('\n').filter(line => !line.startsWith('Early closing acknowledged:')).join('\n').trim();
-  patch.notes = [notes, ...(closing ? [`Early closing acknowledged: Open Play ends at ${new Date(closing).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })} on ${getPartyDateKey(target.starts_at)} for a private party.`] : [])].filter(Boolean).join('\n') || null;
+  const notes = (reservation.notes || '').split('\n').filter(line => !line.startsWith('Early closing acknowledged:') && !line.startsWith('Shared birthday party acknowledged:')).join('\n').trim();
+  patch.notes = [notes, ...(target.party_base_capacity_children != null ? [`Shared birthday party acknowledged: ${target.starts_at}–${target.ends_at}; confirmed at ${now.toISOString()}.`] : []), ...(closing ? [`Early closing acknowledged: Open Play ends at ${new Date(closing).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })} on ${getPartyDateKey(target.starts_at)} for a private party.`] : [])].filter(Boolean).join('\n') || null;
   let query = admin.from('open_play_reservations').update(patch).eq('id', reservation.id).eq('household_id', reservation.household_id)
     .eq('status', 'reserved').eq('slot_id', reservation.slot_id).eq('status_updated_at', reservation.status_updated_at)
     .eq('payment_choice', reservation.payment_choice).eq('payment_status', reservation.payment_status).eq('amount_cents', reservation.amount_cents);
