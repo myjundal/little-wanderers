@@ -63,6 +63,29 @@ export class PrivateDriveClient {
   if(!metadata.webViewLink)throw new DriveFailure('DRIVE_FILE_URL_MISSING');
   return {id:fileId,url:metadata.webViewLink,sha256:createHash('sha256').update(text).digest('hex'),md5:hash(text),verified_at:new Date().toISOString()};
  }
+ async findNamed(name:string){
+  if(!/^[A-Za-z0-9_.-]{1,240}$/.test(name))throw new DriveFailure('DRIVE_EXPORT_INVALID');
+  const query=new URLSearchParams({q:`'${this.settings.folderId}' in parents and name = '${name}' and trashed = false`,fields:'files(id),nextPageToken',pageSize:'100'});
+  const result=await(await this.api('drive/v3/files?'+query)).json();
+  if(result.nextPageToken||!Array.isArray(result.files)||result.files.length>1)throw new DriveFailure('DRIVE_DUPLICATE_FILE_AMBIGUOUS');
+  return result.files[0]?.id as string|undefined;
+ }
+ async replaceText(fileId:string,text:string,expectedText:string){
+  const meta=await this.metadata(fileId);assertPrivateDriveFile(meta,this.settings.folderId);
+  if(meta.mimeType!=='application/json'||Buffer.byteLength(text)>4000000)throw new DriveFailure('DRIVE_EXPORT_INVALID');
+  const current=await this.readText(fileId);
+  if(current.text!==expectedText)throw new DriveFailure('DRIVE_INDEX_CONFLICT',true);
+  if(text!==expectedText)await this.api('upload/drive/v3/files/'+id(fileId)+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json; charset=UTF-8',...(current.etag?{'If-Match':current.etag}:{})},body:text});
+  const checked=await this.metadata(fileId);assertPrivateDriveFile(checked,this.settings.folderId);
+  if(checked.md5Checksum!==hash(text)||(await this.readText(fileId)).text!==text)throw new DriveFailure('DRIVE_UPLOAD_READBACK_MISMATCH');
+  if(!checked.webViewLink)throw new DriveFailure('DRIVE_FILE_URL_MISSING');
+  return {id:fileId,url:checked.webViewLink,sha256:createHash('sha256').update(text).digest('hex')};
+ }
+ async persistentJson(name:string,text:string){
+  const found=await this.findNamed(name);
+  if(!found)return this.uploadImmutable(name,'application/json',text);
+  return this.replaceText(found,text,(await this.readText(found)).text);
+ }
  async replaceIndex(text:string,etag:string|null,expectedText:string){
   // Global DB lease is the writer lock. Recheck detects external edits; media If-Match support must not be assumed.
   if((await this.readText(this.settings.indexId)).text!==expectedText)throw new DriveFailure('DRIVE_INDEX_CONFLICT',true);

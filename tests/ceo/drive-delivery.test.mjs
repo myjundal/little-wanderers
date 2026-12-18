@@ -31,9 +31,9 @@ const payload={schema_version:'lw-delivery-1.0.0',report_type:'Operational_Perfo
 
 test('private upload/readback precedes index commit and a retry does not duplicate publication',async()=>{
  const f=fixture(),{commitPayloads}=f.load('src/lib/ceo/delivery.ts');let guards=0;
- await commitPayloads(f.client,[payload],async()=>{guards++;assert.equal(f.counts().creates,2);assert.equal(f.counts().patches,0);});
- assert.equal(guards,1);assert.deepEqual(f.counts(),{creates:2,patches:1});
- const index=JSON.parse(f.files.get(indexId).text);assert.equal(index.history.length,1);assert.equal(index.latest['Operational_Performance/daily'].files.length,2);
+ await commitPayloads(f.client,[payload],async()=>{guards++;});
+ assert.equal(guards,3);assert.deepEqual(f.counts(),{creates:2,patches:1});
+ const index=JSON.parse(f.files.get(indexId).text);assert.equal(index.history.length,1);assert.equal(index.latest['Operational_Performance/daily'].files.length,1);
  await commitPayloads(f.client,[payload],async()=>{throw Error('No second commit');});assert.deepEqual(f.counts(),{creates:2,patches:1});
 });
 test('shared destination and broad OAuth scope fail before any file or index write',async()=>{
@@ -102,7 +102,7 @@ test('A to B to A corrections and separate periods remain publishable',async()=>
  const f=fixture(),{commitPayloads}=f.load('src/lib/ceo/delivery.ts');
  for(const [i,value]of [2,3,2].entries())await commitPayloads(f.client,[{...payload,generation_timestamp:`2027-04-0${i+2}T10:00:00Z`,metrics:[{id:'VISITS_HH',value}]}],async()=>{});
  await commitPayloads(f.client,[{...payload,reporting_period:{start:'2027-04-02',end:'2027-04-02'}}],async()=>{});
- assert.equal(f.counts().creates,8);assert.equal(JSON.parse(f.files.get(indexId).text).history.length,4);
+ assert.equal(f.counts().creates,2);assert.equal(JSON.parse(f.files.get(indexId).text).history.length,4);
 });
 
 test('financial delivery identifies the exact canonical ledger version without filling missing amounts',async()=>{
@@ -127,4 +127,60 @@ test('report consumer verifies reused bytes and sees fresh validation without re
  assert.equal(input.source.latest_validation.data_freshness.sources[0].complete,false);
  assert.equal(input.validation.financial_close_verified,false);assert.equal(input.validation.freshness_requires_review,true);
  assert.match(index.retrieval_rule,/last_checked_at alone does not prove freshness/);
+});
+
+test('Latest ID stays stable; historical snapshots remain exact and old-period corrections do not replace Latest',async()=>{
+ const f=fixture(),{commitPayloads}=f.load('src/lib/ceo/delivery.ts');
+ await commitPayloads(f.client,[payload],async()=>{});
+ const first=JSON.parse(f.files.get(indexId).text),file=first.latest['Operational_Performance/daily'].files[0],legacyHistory=JSON.stringify(first.history);
+ const newer={...payload,reporting_period:{start:'2027-04-02',end:'2027-04-02'},generation_timestamp:'2027-04-03T10:00:00Z'};
+ await commitPayloads(f.client,[newer],async()=>{});
+ let index=JSON.parse(f.files.get(indexId).text);assert.equal(index.latest['Operational_Performance/daily'].files[0].id,file.id);
+ assert.equal(JSON.stringify(index.history.slice(0,1)),legacyHistory);assert.equal(index.history[0].files.length,0);
+ const latestText=f.files.get(file.id).text;
+ await commitPayloads(f.client,[{...payload,generation_timestamp:'2027-04-04T10:00:00Z',reconciliation_status:'reviewed'}],async()=>{});
+ index=JSON.parse(f.files.get(indexId).text);assert.equal(f.files.get(file.id).text,latestText);assert.equal(f.counts().creates,2);
+ const archive=JSON.parse(f.files.get(index.history[0].archive.id).text);
+ assert.equal(archive.snapshots.length,3);assert.deepEqual(JSON.parse(archive.snapshots[0].json),payload);
+});
+
+test('legacy history bytes and original files survive migration to a dedicated Latest file',async()=>{
+ const f=fixture(),{commitPayloads}=f.load('src/lib/ceo/delivery.ts');
+ const text=JSON.stringify(payload,null,2)+'\n',oldFile=await f.client.uploadImmutable('legacy.json','application/json',text);
+ const legacy={report_type:payload.report_type,cadence:payload.cadence,period:payload.reporting_period,generated_at:payload.generation_timestamp,source_hash:'legacy-hash',files:[{format:'json',...oldFile}]};
+ f.files.get(indexId).text=JSON.stringify({latest:{'Operational_Performance/daily':legacy},history:[legacy],synthetic:false});
+ await commitPayloads(f.client,[payload],async()=>{});
+ const index=JSON.parse(f.files.get(indexId).text);assert.deepEqual(index.history[0],legacy);assert.equal(f.files.get(oldFile.id).text,text);assert.notEqual(index.latest['Operational_Performance/daily'].files[0].id,oldFile.id);
+});
+
+test('partial publication recovers through the committed archive and retries without new files',async()=>{
+ const f=fixture(),{commitPayloads}=f.load('src/lib/ceo/delivery.ts');
+ const first={...payload,reconciliation_status:'partial_unreconciled',known_limitations:[],metric_definition_version:'v1',approved_target_version:null,data_freshness:{sources:[],date_coverage:{}}};
+ f.files.get(indexId).text=JSON.stringify({latest:{},history:[],synthetic:false,report_type:'Report_Index',report_classification:'actual'});
+ await commitPayloads(f.client,[first],async()=>{});
+ const previous=JSON.parse(f.files.get(indexId).text),entry=previous.latest['Operational_Performance/daily'];let guards=0;
+ const next={...first,generation_timestamp:'2027-04-03T10:00:00Z',metrics:[{id:'VISITS_HH',value:3}]};
+ await assert.rejects(commitPayloads(f.client,[next],async()=>{if(++guards===3)throw Error('Lease expired');}),/Lease/);
+ const latestBytes=Buffer.from(f.files.get(entry.files[0].id).text),archiveBytes=Buffer.from(f.files.get(entry.archive.id).text);
+ const input=validatedReportInput(previous,'Operational_Performance/daily',payload.reporting_period,latestBytes,archiveBytes);
+ assert.equal(input.report.metrics[0].value,2);assert.equal(JSON.parse(f.files.get(indexId).text).history.length,1);
+ await commitPayloads(f.client,[next],async()=>{});assert.equal(f.counts().creates,2);
+ const index=JSON.parse(f.files.get(indexId).text);assert.equal(index.history.length,2);assert.equal(JSON.parse(f.files.get(entry.archive.id).text).snapshots.length,2);
+});
+
+test('archive tampering fails closed and cannot rewrite existing historical snapshots',async()=>{
+ const f=fixture(),{commitPayloads}=f.load('src/lib/ceo/delivery.ts');await commitPayloads(f.client,[payload],async()=>{});
+ const indexText=f.files.get(indexId).text,index=JSON.parse(indexText),archive=f.files.get(index.history[0].archive.id),old=JSON.parse(archive.text);
+ old.snapshots[0].json='{}';archive.text=JSON.stringify(old);
+ await assert.rejects(commitPayloads(f.client,[{...payload,generation_timestamp:'2027-04-03T10:00:00Z',metrics:[]}],async()=>{}),/ARCHIVE_CHECKSUM/);
+ assert.equal(f.files.get(indexId).text,indexText);
+});
+
+test('archive size rollover retains every earlier snapshot and uses one stable Latest file',async()=>{
+ const f=fixture(),{commitPayloads}=f.load('src/lib/ceo/delivery.ts');
+ for(let i=0;i<3;i++)await commitPayloads(f.client,[{...payload,generation_timestamp:`2027-04-0${i+2}T10:00:00Z`,test_evidence:'x'.repeat(850000),metrics:[{id:'VISITS_HH',value:i}]}],async()=>{});
+ const index=JSON.parse(f.files.get(indexId).text),ids=new Set(index.history.map(e=>e.archive.id));
+ assert.equal(ids.size,2);assert.equal(f.counts().creates,3);
+ let snapshots=0;for(const id of ids){const a=JSON.parse(f.files.get(id).text);snapshots+=a.snapshots.length;for(const s of a.snapshots)assert.equal(createHash('sha256').update(s.json).digest('hex'),s.sha256);}
+ assert.equal(snapshots,3);
 });

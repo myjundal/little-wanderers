@@ -9,6 +9,7 @@ import {loadFinanceRevision} from '@/lib/ceo/finance/store';
 import {digest} from '@/lib/ceo/finance/ledger';
 import {initiativeSchema} from '@/lib/ceo/validation';
 import {PrivateDriveClient,DriveFailure,type DriveSettings} from '@/lib/ceo/drive-client';
+import {archiveSnapshot,publishLatest,archiveLegacyCatalog} from '@/lib/ceo/report-archive';
 import {reportContentHash} from '@/lib/ceo/report-content';
 
 type Payload={schema_version:string;report_type:string;cadence:string;reporting_period:Period;generation_timestamp:string;synthetic:boolean;report_classification:string;report_status:string;[key:string]:unknown};
@@ -63,14 +64,19 @@ export async function commitPayloads(client:PrivateDriveClient,payloads:Payload[
  if(!index.latest||!Array.isArray(index.history)||typeof index.synthetic!=='boolean')throw new DriveFailure('DRIVE_INDEX_INVALID');
  if(payloads.some(p=>p.synthetic!==index.synthetic))throw new DriveFailure('SYNTHETIC_ACTUAL_MIXING_DENIED');
  let changed=false;
+ if(!index.storage_policy&&index.history.length){
+  await beforeIndexCommit();
+  if((await client.readText(client.settings.indexId)).text!==current.text)throw new DriveFailure('DRIVE_INDEX_CONFLICT',true);
+  index.legacy_history_archive=await archiveLegacyCatalog(client,index.history,index.synthetic);changed=true;
+ }
  for(const p of payloads){
   const sourceHash=digest(p),key=p.report_type+'/'+p.cadence;
-  if(index.history.some(e=>e.source_hash===sourceHash))continue;
+  if(index.history.some(e=>e.source_hash===sourceHash)&&index.latest[key]?.storage_mode==='persistent_latest_v1')continue;
   const contentHash=reportContentHash(p);
   // Compare only the newest revision of this exact period. Comparing any older
   // revision would incorrectly suppress a real A -> B -> A correction.
   const previous=index.history.filter(e=>e.report_type===p.report_type&&e.cadence===p.cadence&&e.period.start===p.reporting_period.start&&e.period.end===p.reporting_period.end).reduce<Entry|undefined>((last,e)=>!last||e.generated_at>=last.generated_at?e:last,undefined);
-  if(previous?.content_hash===contentHash){
+  if(previous?.content_hash===contentHash&&index.latest[key]?.storage_mode==='persistent_latest_v1'){
    const latest=index.latest[key];
    if(latest?.source_hash===previous.source_hash&&p.generation_timestamp>String(latest.last_checked_at??latest.generated_at)){
     // Immutable files/history retain original timestamps and checksums. Current
@@ -80,17 +86,25 @@ export async function commitPayloads(client:PrivateDriveClient,payloads:Payload[
    }
    continue;
   }
-  const stem=`LW_${p.report_type}_${p.cadence}_${p.reporting_period.start}_${p.reporting_period.end}_${sourceHash.slice(0,16)}`;
-  const json=JSON.stringify(p,null,2)+'\n',md=`# ${p.synthetic?'SYNTHETIC — ':''}${p.report_type}\n\n${p.reporting_period.start} ~ ${p.reporting_period.end} · America/New_York\n\nGenerated ${p.generation_timestamp} · ${p.report_classification} / ${p.report_status}\n\nMissing data is not zero. Receipt subtotals are not profit or bank cash.\n\n\`\`\`json\n${json}\`\`\`\n`;
+  await beforeIndexCommit();
+  if((await client.readText(client.settings.indexId)).text!==current.text)throw new DriveFailure('DRIVE_INDEX_CONFLICT',true);
+  const archive=await archiveSnapshot(client,p);
+  // Archive every revision before updating a mutable Latest file. Historical
+  // entries point only to the append-only snapshot, never the mutable file.
   const files:FileLink[]=[];
-  for(const [format,mime,text]of [['json','application/json',json],['md','text/markdown',md]] as const){const uploaded=await client.uploadImmutable(stem+'.'+format,mime,text);files.push({format,...uploaded,drive_file_id:uploaded.id,drive_url:uploaded.url});}
-  const entry:Entry={report_type:p.report_type,cadence:p.cadence,period:p.reporting_period,generated_at:p.generation_timestamp,source_hash:sourceHash,content_hash:contentHash,content_hash_version:'lw-report-content-1',last_checked_at:p.generation_timestamp,latest_validation:{generation_timestamp:p.generation_timestamp,data_freshness:p.data_freshness,delivery_deadline_at:p.delivery_deadline_at},classification:p.report_classification,status:p.report_status,synthetic:p.synthetic,publication_status:'published_private_drive',drive_file_url:files.find(f=>f.format==='md')?.url,delivery_verified_at:new Date().toISOString(),delivery_late:typeof p.delivery_deadline_at==='string'?Date.now()>Date.parse(p.delivery_deadline_at):null,files};
-  index.history.push(entry);const old=index.latest[key];
-  if(!old||old.period.end<entry.period.end||(old.period.end===entry.period.end&&old.generated_at<=entry.generated_at))index.latest[key]=entry;
+  const entry:Entry={report_type:p.report_type,cadence:p.cadence,period:p.reporting_period,generated_at:p.generation_timestamp,source_hash:sourceHash,content_hash:contentHash,content_hash_version:'lw-report-content-1',last_checked_at:p.generation_timestamp,latest_validation:{generation_timestamp:p.generation_timestamp,data_freshness:p.data_freshness,delivery_deadline_at:p.delivery_deadline_at},classification:p.report_classification,status:p.report_status,synthetic:p.synthetic,publication_status:'published_private_drive',archive,reconciliation_status:p.reconciliation_status,data_freshness:p.data_freshness,delivery_verified_at:new Date().toISOString(),delivery_late:typeof p.delivery_deadline_at==='string'?Date.now()>Date.parse(p.delivery_deadline_at):null,files};
+  if(!index.history.some(e=>e.source_hash===sourceHash))index.history.push(entry);const old=index.latest[key];
+  if(!old||old.period.end<entry.period.end||(old.period.end===entry.period.end&&old.generated_at<=entry.generated_at)){
+   await beforeIndexCommit();
+   if((await client.readText(client.settings.indexId)).text!==current.text)throw new DriveFailure('DRIVE_INDEX_CONFLICT',true);
+   const latest=await publishLatest(client,p);
+   index.latest[key]={...entry,storage_mode:'persistent_latest_v1',files:[{format:'json',...latest,drive_file_id:latest.id,drive_url:latest.url}],drive_file_url:latest.url};
+  }
   changed=true;
  }
  if(changed){
   await beforeIndexCommit();
+  index.storage_policy='persistent_latest_v1; append-only structured archives; legacy history and files retained';
   index.publication_status='published_private_drive';index.index_updated_at=new Date().toISOString();index.generation_timestamp=index.index_updated_at;index.data_freshness={index_refreshed_at:index.index_updated_at,expected_closed_business_date:shiftDay(dateKey(new Date()),-1),source_details_in_reports:true};
   // The index is a current catalog; immutable report entries retain their own periods and generation times.
   const closed=shiftDay(dateKey(index.index_updated_at as string),-1);
@@ -98,9 +112,9 @@ export async function commitPayloads(client:PrivateDriveClient,payloads:Payload[
   index.source_systems=['Approved hosted reporting publisher; individual source systems are recorded in each report.'];
   index.missing_data=['Financial and operational source limitations remain as documented in each report.'];
   index.known_limitations=['Financial results remain partial/unreconciled; missing values are not zero.','Latest entries may cover different periods; verify each report period, source freshness and limitations.','Unchanged report files retain original generation timestamps. latest_validation records a separate observation, including source freshness, not a new report or financial close.','Private publication does not confirm scheduled Business task execution.'];
-  index.retrieval_rule='Resolve exact report_type/cadence and reporting period; verify actual classification, synthetic false and JSON SHA-256. When latest_validation exists, inspect its source fetched_at, complete/stale flags and date coverage alongside the immutable report; last_checked_at alone does not prove freshness. Retain original generation times, historical revisions and null/missing values.';
+  index.retrieval_rule='Resolve exact report_type/cadence and reporting period; verify actual classification, synthetic false and JSON SHA-256. When latest_validation exists, inspect its source fetched_at, complete/stale flags and date coverage alongside the immutable report; last_checked_at alone does not prove freshness. Retain original generation times, historical revisions and null/missing values. Latest JSON files update in place. If a file hash differs, reread this stable index once; otherwise resolve entry.archive by file ID and snapshot_id, verify the SHA-256 of snapshot.json (exact UTF-8 bytes), and use that exact period/revision. History entries with archive references have no standalone files; never substitute another period. Legacy history files remain valid.';
   index.publication={state:'published_private_drive',current_writer:'approved_server_publisher',verified_upload_and_readback:true};
-  const markdown=['# '+(index.synthetic?'SYNTHETIC — ':'')+'Report Index','',String(index.index_updated_at)+' · '+(index.synthetic?'synthetic test only':'actual / provisional; missing data is not zero'),'', '| Report | Period | Private files |','|---|---|---|',...Object.entries(index.latest).map(([key,e])=>`| ${key} | ${e.period.start} ~ ${e.period.end} | ${e.files.map(f=>`[${f.format}](${f.url??f.drive_url})`).join(' · ')} |`),'','Historical revisions, source freshness and limitations are retained in the JSON index and each report.'].join('\n');
+  const markdown=['# '+(index.synthetic?'SYNTHETIC — ':'')+'Report Index','',String(index.index_updated_at)+' · '+(index.synthetic?'synthetic test only':'actual / provisional; missing data is not zero'),'', '| Report | Period | Private files | Validation | Reconciliation | Archive |','|---|---|---|---|---|---|',...Object.entries(index.latest).map(([key,e])=>`| ${key} | ${e.period.start} ~ ${e.period.end} | ${e.files.map(f=>`[${f.format}](${f.url??f.drive_url})`).join(' · ')} | ${e.last_checked_at??e.generated_at} | ${e.reconciliation_status??'See report'} | ${e.archive?`[snapshots](${(e.archive as {url:string}).url})`:'Legacy history'} |`),'','Historical revisions, source freshness, reconciliation and archive references are retained in the JSON index. Latest files update in place; legacy historical files are preserved.'].join('\n');
   await client.replaceMarkdownIndex(markdown+'\n');
   await client.replaceIndex(JSON.stringify(index,null,2)+'\n',current.etag,current.text);
  }
