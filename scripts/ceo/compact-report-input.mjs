@@ -10,11 +10,19 @@ export function compactIndex(index){
  return {...current,history_entries:history.length,history_location:'Canonical Report_Index.json; history unchanged'};
 }
 
-export function validatedReportInput(index,key,period,bytes){
+export function validatedReportInput(index,key,period,bytes,archiveBytes){
  compactIndex(index);
- const entry=index.latest[key];
+ const current=index.latest[key];
+ const entry=current?.period?.start===period.start&&current?.period?.end===period.end?current:index.history.filter(e=>e.report_type+'/'+e.cadence===key&&e.period?.start===period.start&&e.period?.end===period.end).sort((a,b)=>b.generated_at.localeCompare(a.generated_at))[0];
  if(!entry||entry.period?.start!==period.start||entry.period?.end!==period.end)throw Error('EXACT_PERIOD_UNAVAILABLE');
- const file=entry.files?.find(f=>f.format==='json');
+ let file=entry.files?.find(f=>f.format==='json');
+ if((!file||createHash('sha256').update(bytes).digest('hex')!==file.sha256)&&entry.archive){
+  const archive=JSON.parse((archiveBytes??bytes).toString('utf8')),ref=entry.archive;
+  if(archive.schema_version!=='lw-report-archive-1'||archive.report_key!==key||archive.synthetic!==false||!Array.isArray(archive.snapshots))throw Error('ARCHIVE_IDENTITY_MISMATCH');
+  const matches=archive.snapshots.filter(s=>s.snapshot_id===ref.snapshot_id);
+  if(matches.length!==1||typeof matches[0].json!=='string'||matches[0].sha256!==ref.sha256||ref.snapshot_id!==ref.sha256)throw Error('ARCHIVE_SNAPSHOT_MISMATCH');
+  bytes=Buffer.from(matches[0].json,'utf8');file={format:'json',id:ref.id,url:ref.url,sha256:ref.sha256,snapshot_id:ref.snapshot_id};
+ }
  if(!file||!/^[a-f0-9]{64}$/.test(file.sha256)||createHash('sha256').update(bytes).digest('hex')!==file.sha256)throw Error('REPORT_CHECKSUM_MISMATCH');
  const report=JSON.parse(bytes.toString('utf8'));
  if(entry.classification!=='actual'||entry.synthetic!==false||report.report_classification!=='actual'||report.synthetic!==false||key!==report.report_type+'/'+report.cadence||report.reporting_period?.start!==period.start||report.reporting_period?.end!==period.end)throw Error('REPORT_IDENTITY_MISMATCH');
