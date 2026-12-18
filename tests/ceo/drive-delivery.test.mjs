@@ -184,3 +184,12 @@ test('archive size rollover retains every earlier snapshot and uses one stable L
  let snapshots=0;for(const id of ids){const a=JSON.parse(f.files.get(id).text);snapshots+=a.snapshots.length;for(const s of a.snapshots)assert.equal(createHash('sha256').update(s.json).digest('hex'),s.sha256);}
  assert.equal(snapshots,3);
 });
+
+test('migration retains newer source validation attached to the same issued report',async()=>{
+ const f=fixture(),{commitPayloads}=f.load('src/lib/ceo/delivery.ts'),{digest}=f.load('src/lib/ceo/finance/ledger.ts');
+ const legacy={report_type:payload.report_type,cadence:payload.cadence,period:payload.reporting_period,generated_at:payload.generation_timestamp,source_hash:digest(payload),files:[],last_checked_at:'2027-04-04T10:00:00Z',latest_validation:{generation_timestamp:'2027-04-04T10:00:00Z',data_freshness:{sources:[{source:'synthetic',complete:false}]}}};
+ f.files.get(indexId).text=JSON.stringify({latest:{'Operational_Performance/daily':legacy},history:[legacy],synthetic:false});
+ await commitPayloads(f.client,[payload],async()=>{});
+ const entry=JSON.parse(f.files.get(indexId).text).latest['Operational_Performance/daily'];
+ assert.equal(entry.last_checked_at,legacy.last_checked_at);assert.deepEqual(entry.latest_validation,legacy.latest_validation);
+});

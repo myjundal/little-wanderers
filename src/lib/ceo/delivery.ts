@@ -99,6 +99,12 @@ export async function commitPayloads(client:PrivateDriveClient,payloads:Payload[
    if((await client.readText(client.settings.indexId)).text!==current.text)throw new DriveFailure('DRIVE_INDEX_CONFLICT',true);
    const latest=await publishLatest(client,p);
    index.latest[key]={...entry,storage_mode:'persistent_latest_v1',files:[{format:'json',...latest,drive_file_id:latest.id,drive_url:latest.url}],drive_file_url:latest.url};
+   // Migration copies the issued bytes, not a new source observation. Retain
+   // any newer validation already attached to the same report content.
+   if(old&&(old.source_hash===sourceHash||old.content_hash===contentHash)&&String(old.last_checked_at??old.generated_at)>p.generation_timestamp){
+    index.latest[key].last_checked_at=old.last_checked_at;
+    index.latest[key].latest_validation=old.latest_validation;
+   }
   }
   changed=true;
  }
