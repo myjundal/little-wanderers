@@ -193,3 +193,13 @@ test('migration retains newer source validation attached to the same issued repo
  const entry=JSON.parse(f.files.get(indexId).text).latest['Operational_Performance/daily'];
  assert.equal(entry.last_checked_at,legacy.last_checked_at);assert.deepEqual(entry.latest_validation,legacy.latest_validation);
 });
+
+test('wire-identical migration retains legacy hashes with omitted undefined properties',async()=>{
+ const f=fixture(),{commitPayloads}=f.load('src/lib/ceo/delivery.ts');
+ const json=JSON.stringify(payload,null,2)+'\n',sha256=createHash('sha256').update(json).digest('hex');
+ const legacy={report_type:payload.report_type,cadence:payload.cadence,period:payload.reporting_period,generated_at:payload.generation_timestamp,source_hash:'original-in-memory-hash',content_hash:'original-content-hash',files:[{format:'json',id:'legacy-issued-file',sha256}],last_checked_at:'2027-04-04T10:00:00Z',latest_validation:{generation_timestamp:'2027-04-04T10:00:00Z'}};
+ f.files.get(indexId).text=JSON.stringify({latest:{'Operational_Performance/daily':legacy},history:[legacy],synthetic:false});
+ await commitPayloads(f.client,[payload],async()=>{});
+ const index=JSON.parse(f.files.get(indexId).text),entry=index.latest['Operational_Performance/daily'];
+ assert.deepEqual(index.history,[legacy]);assert.equal(entry.source_hash,legacy.source_hash);assert.equal(entry.content_hash,legacy.content_hash);assert.deepEqual(entry.latest_validation,legacy.latest_validation);
+});
