@@ -1,4 +1,4 @@
-import {randomUUID} from 'node:crypto';
+import {randomUUID,createHash} from 'node:crypto';
 import type {SupabaseClient} from '@supabase/supabase-js';
 import type {Report,Initiative} from '@/lib/ceo/contracts';
 import {REPORT_VERSION,duePackages} from '@/lib/ceo/calendar';
@@ -70,9 +70,13 @@ export async function commitPayloads(client:PrivateDriveClient,payloads:Payload[
   index.legacy_history_archive=await archiveLegacyCatalog(client,index.history,index.synthetic);changed=true;
  }
  for(const p of payloads){
-  const sourceHash=digest(p),key=p.report_type+'/'+p.cadence;
+  const key=p.report_type+'/'+p.cadence,issued=index.latest[key];
+  const issuedBytesMatch=issued?.files.some(f=>f.format==='json'&&f.sha256===createHash('sha256').update(JSON.stringify(p,null,2)+'\n').digest('hex'));
+  // Legacy in-memory hashes can include undefined fields omitted on the wire.
+  // Identical issued bytes retain their original revision/hash on migration.
+  const sourceHash=issuedBytesMatch?issued.source_hash:digest(p);
   if(index.history.some(e=>e.source_hash===sourceHash)&&index.latest[key]?.storage_mode==='persistent_latest_v1')continue;
-  const contentHash=reportContentHash(p);
+  const contentHash=issuedBytesMatch&&typeof issued.content_hash==='string'?issued.content_hash:reportContentHash(p);
   // Compare only the newest revision of this exact period. Comparing any older
   // revision would incorrectly suppress a real A -> B -> A correction.
   const previous=index.history.filter(e=>e.report_type===p.report_type&&e.cadence===p.cadence&&e.period.start===p.reporting_period.start&&e.period.end===p.reporting_period.end).reduce<Entry|undefined>((last,e)=>!last||e.generated_at>=last.generated_at?e:last,undefined);
@@ -101,7 +105,7 @@ export async function commitPayloads(client:PrivateDriveClient,payloads:Payload[
    index.latest[key]={...entry,storage_mode:'persistent_latest_v1',files:[{format:'json',...latest,drive_file_id:latest.id,drive_url:latest.url}],drive_file_url:latest.url};
    // Migration copies the issued bytes, not a new source observation. Retain
    // any newer validation already attached to the same report content.
-   if(old&&(old.source_hash===sourceHash||old.content_hash===contentHash)&&String(old.last_checked_at??old.generated_at)>p.generation_timestamp){
+   if(old&&(issuedBytesMatch||old.source_hash===sourceHash||old.content_hash===contentHash)&&String(old.last_checked_at??old.generated_at)>p.generation_timestamp){
     index.latest[key].last_checked_at=old.last_checked_at;
     index.latest[key].latest_validation=old.latest_validation;
    }
