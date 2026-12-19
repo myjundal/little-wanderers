@@ -111,7 +111,7 @@ export async function loadOpenPlayConfirmation(admin: SupabaseClient, reservatio
   const guardian = (people.data || []).find(person => person.role === 'adult');
   const childIds = new Set(row.child_ids || []);
   const privateDays = await readPrivatePartyDays(admin, [{ id: row.id, starts_at: slot.starts_at, ends_at: slot.ends_at }]);
-  const closingTime = privateDays.find(day => day.date === privatePartyWindow(slot.starts_at).date)?.starts_at;
+  const closingTime = privateDays.find(day => !day.reopens_at && day.date === privatePartyWindow(slot.starts_at).date)?.starts_at;
   return {
     reservationId: row.id, email,
     guardianName: guardian ? fullName(guardian) : household?.name || null,

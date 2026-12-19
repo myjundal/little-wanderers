@@ -26,11 +26,12 @@ export async function loadPublicOpenPlaySlots(admin: SupabaseClient): Promise<Pu
   return slots.data.filter(isOpenPlayArrivalAvailable).map(slot => {
     const used = occupancy.get(slot.id) ?? { children: 0, total: 0 };
     const remaining = Math.max(0, slot.capacity_children - used.children);
-    const notice = getOpenPlayBookingNotice(slot.notes);
+    const morningBlock = privateDays.find(day => day.reopens_at && new Date(slot.starts_at).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) === day.date);
+    const notice = getOpenPlayBookingNotice(slot.notes) || (morningBlock ? 'Open Play opens at 2 PM on January 24 after a private morning party.' : null);
     return { id: slot.id, starts_at: slot.starts_at, ends_at: slot.ends_at, remaining_children: remaining, capacity_children: slot.capacity_children,
       has_shared_party: slot.party_base_capacity_children != null,
       ...(notice ? { booking_notice: notice } : {}),
       is_closed: slot.status === 'closed' || overlapsPrivateParty(slot, privateDays), is_private_party_blocked: overlapsPrivateParty(slot, privateDays),
-      closing_at: privateDays.find(day => new Date(slot.starts_at).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) === day.date)?.starts_at ?? null, is_full: remaining === 0 || (slot.capacity_total != null && used.total >= slot.capacity_total) };
+      closing_at: privateDays.find(day => !day.reopens_at && new Date(slot.starts_at).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) === day.date)?.starts_at ?? null, is_full: remaining === 0 || (slot.capacity_total != null && used.total >= slot.capacity_total) };
   });
 }

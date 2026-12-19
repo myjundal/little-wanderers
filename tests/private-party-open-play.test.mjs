@@ -135,3 +135,30 @@ test('an early last arrival remains bookable while hidden later windows reject d
   const slot=await h.slot('2099-11-22',hour,'hidden');await assert.rejects(h.reserve(slot),/not open|private party/);
  }
 });
+
+test('January 24 morning exception blocks 9am–2pm and leaves the shared afternoon party open', async t => {
+ const h=await fixture();t.after(()=>h.db.close());
+ await h.db.exec(fs.readFileSync('db/migrations/20261219_jan24_private_morning.sql','utf8'));
+ await h.db.query('insert into party_bookings(start_time,end_time,is_private) values($1,$2,true)',[iso('2027-01-24',10),iso('2027-01-24',13)]);
+ await h.party('2027-01-24',false);
+ const block=availability.privatePartyWindow(iso('2027-01-24',10));
+ assert.equal(block.starts_at,iso('2027-01-24',9));assert.equal(block.ends_at,iso('2027-01-24',14));
+ assert.equal(block.reopens_at,iso('2027-01-24',14));
+ for(const hour of [9,10,11,12,13]) {
+   const slot=await h.slot('2027-01-24',hour);
+   await assert.rejects(h.reserve(slot),/private party/);
+   assert.equal(availability.overlapsPrivateParty({starts_at:iso('2027-01-24',hour),ends_at:iso('2027-01-24',hour+1)},[block]),true);
+ }
+ for(const hour of [8,14,15,16,17]) {
+   await h.reserve(await h.slot('2027-01-24',hour));
+   const window={starts_at:iso('2027-01-24',hour),ends_at:iso('2027-01-24',hour+1)};
+   assert.equal(availability.overlapsPrivateParty(window,[block]),false);
+   assert.equal(availability.privatePartyClosingToConfirm(window,[block]),null);
+ }
+ assert.equal(availability.privatePartyWindow(iso('2027-01-24',15)).starts_at,iso('2027-01-24',16));
+ const normal=await h.party('2027-01-25',true);
+ await assert.rejects(h.reserve(await h.slot('2027-01-25',16)),/private party/);
+ await h.db.query("update party_bookings set status='cancelled' where start_time=$1",[iso('2027-01-24',10)]);
+ await h.reserve(await h.slot('2027-01-24',10));
+ assert.ok(normal);
+});

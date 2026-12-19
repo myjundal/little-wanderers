@@ -2,11 +2,16 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getPartyDateKey, toPartyDateTimeIso } from '@/lib/party-config';
 
 export const PARTY_PRIVACY_UPDATED_EVENT = 'party-privacy-updated';
-export type PrivatePartyDay = { date: string; starts_at: string; ends_at: string; arrival_cutoff?: string };
+export type PrivatePartyDay = { date: string; starts_at: string; ends_at: string; arrival_cutoff?: string; reopens_at?: string };
 type VisitWindow = { id: string; starts_at: string; ends_at: string };
 
 export function privatePartyWindow(partyStart: string): PrivatePartyDay {
   const date = getPartyDateKey(partyStart);
+  // One-off owner exception for the January 24 morning party; afternoon party stays shared.
+  if (new Date(partyStart).getTime() === Date.parse('2027-01-24T10:00:00-05:00')) {
+    const end = toPartyDateTimeIso(date, 14);
+    return { date, starts_at: toPartyDateTimeIso(date, 9), ends_at: end, arrival_cutoff: toPartyDateTimeIso(date, 9), reopens_at: end };
+  }
   // Owner-requested November 22 schedule: last arrival 1–2 PM, public close 3 PM.
   const closingHour = date === '2026-11-22' ? 15 : 16;
   return { date, starts_at: toPartyDateTimeIso(date, closingHour), ends_at: toPartyDateTimeIso(date, 18), arrival_cutoff: toPartyDateTimeIso(date, closingHour - 1) };
@@ -23,7 +28,7 @@ export function overlapsPrivateParty(slot: Pick<VisitWindow, 'starts_at' | 'ends
 /** The final arrival hour needs agreement to the shorter stay, including members. */
 export function privatePartyClosingToConfirm(slot: Pick<VisitWindow, 'starts_at' | 'ends_at'>, days: PrivatePartyDay[]) {
   const day = days.find(day => getPartyDateKey(slot.starts_at) === day.date);
-  if (!day) return null;
+  if (!day || day.reopens_at) return null;
   const cutoff = Date.parse(privatePartyArrivalCutoff(day)), end = Date.parse(slot.ends_at);
   return end <= cutoff && end > cutoff - 3600000 && Date.parse(slot.starts_at) < cutoff ? day.starts_at : null;
 }
