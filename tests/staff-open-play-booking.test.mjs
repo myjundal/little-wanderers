@@ -28,4 +28,4 @@ test('owner cannot create a new arrival reservation at 5 PM or later even if its
 
 test('owner can add another visit for a family with an upcoming reservation',async()=>{const h=harness({existing:true,existingSlot:"30000000-0000-4000-8000-000000000002"});await h.create();assert.equal(h.writes.length,1);});
 
-test('owner cannot bypass the private 3–4 PM arrival cutoff even when its database slot is open',async()=>{const h=harness({privateParty:true,startsAt:'2099-11-11T20:00:00Z',endsAt:'2099-11-11T21:00:00Z'});await assert.rejects(h.create(),/arrivals end at 3 PM/);assert.equal(h.writes.length,0);});
+test('owner cannot bypass the private 3–4 PM arrival cutoff even when its database slot is open',async()=>{const h=harness({privateParty:true,startsAt:'2099-11-11T20:00:00Z',endsAt:'2099-11-11T21:00:00Z'});await assert.rejects(h.create(),/unavailable for a private party/);assert.equal(h.writes.length,0);});

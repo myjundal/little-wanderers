@@ -22,3 +22,7 @@ A database guard rejects new, restored, or expanded reservations during a privat
 The owner endpoint validates authenticated role, boolean input, original flag, original start time, active lifecycle, and a compare-and-save predicate. Direct `anon`/`authenticated` changes to private flags (or movement/cancellation of a private block) are rejected by the database trigger even if old table-level grants exist. Availability helpers are service-only and public responses expose dates/closing times rather than private party identity.
 
 Run `node --test tests/*.test.mjs`, `npm run lint`, and `npm run build` before release. No real customer signature, booking, payment, or email is needed for validation.
+
+## January 24, 2027 morning exception
+
+The owner authorized exclusive use for the existing 10am–1pm morning booking, with Open Play unavailable 9am–2pm and reopening at 2pm. This is a one-off start-time exception, not a new rule for other morning parties. The 3–6pm Syrus party remains shared. The application and `20261219_jan24_private_morning.sql` apply the same boundaries to current and future arrival windows; pricing, invoice state, and attendance are unchanged. Morning closures show reopening notices instead of an early closing time.

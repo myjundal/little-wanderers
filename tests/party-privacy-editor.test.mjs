@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import React from 'react';
 import { loadModule } from './helpers/class-preregistration-harness.mjs';
+const config=loadModule('src/lib/party-config.ts');
+const availability=loadModule('src/lib/private-party-open-play.ts',{'@/lib/party-config':config});
 const booking={id:'party',start_time:'2099-11-16T20:00:00Z',end_time:'2099-11-16T23:00:00Z',is_private:false};
 function harness({fail=false,conflicts=[]}={}) {
  const hooks=[],requests=[],events=[];let cursor=0,tree;const effects=[];
@@ -11,7 +13,7 @@ function harness({fail=false,conflicts=[]}={}) {
   useEffect(fn,deps){const index=cursor++;if(!hooks[index]||deps.some((value,i)=>value!==hooks[index].deps[i])){hooks[index]={deps};effects.push(fn);}},
  };
  const Editor=loadModule('src/components/staff/PartyPrivacyEditor.tsx',{
-  react,'next/link':'a','./party-schedule-editor.module.css':{},'@/lib/private-party-open-play':{PARTY_PRIVACY_UPDATED_EVENT:'party-privacy-updated'},
+  react,'next/link':'a','./party-schedule-editor.module.css':{},'@/lib/private-party-open-play':availability,
  },{React:react,AbortController,CustomEvent:class {constructor(type,options){this.type=type;this.detail=options.detail;}},window:{dispatchEvent:event=>events.push(event)},fetch:async(url,options)=>{requests.push({url,body:options.body?JSON.parse(options.body):null});return Response.json(fail?{ok:false,error:'Changed elsewhere. Refresh.'}:{ok:true,item:{...booking,is_private:true},conflicts,conflicts_available:true},{status:fail?409:200});}}).default;
  const render=()=>{cursor=0;tree=Editor({booking});effects.splice(0).forEach(fn=>fn());};
  const all=predicate=>{const found=[];const visit=node=>{if(Array.isArray(node))return node.forEach(visit);if(!React.isValidElement(node))return;if(predicate(node))found.push(node);visit(node.props.children);};visit(tree);return found;};

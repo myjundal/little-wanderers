@@ -223,9 +223,9 @@ export async function POST(req: Request) {
 
     const privatePartyDays = await readPrivatePartyDays(context.admin, [slot]);
     if (overlapsPrivateParty(slot, privatePartyDays)) {
-      return NextResponse.json({ ok: false, error: 'New Open Play arrivals end at 3 PM on private-party dates. Open Play closes at 4 PM. Please choose an earlier arrival window.', code: 'private_party' }, { status: 409, headers: NO_STORE_HEADERS });
+      return NextResponse.json({ ok: false, error: 'This arrival window is unavailable for a private party. Please choose another arrival window.', code: 'private_party' }, { status: 409, headers: NO_STORE_HEADERS });
     }
-    const privateClosing = privatePartyDays.find(day => day.date === getPartyDateKey(slot.starts_at))?.starts_at;
+    const privateClosing = privatePartyDays.find(day => !day.reopens_at && day.date === getPartyDateKey(slot.starts_at))?.starts_at;
     const closingToConfirm = privatePartyClosingToConfirm(slot, privatePartyDays);
     if (closingToConfirm) {
       const closingLabel = new Date(closingToConfirm).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });

@@ -37,7 +37,7 @@ export default function UpcomingOpenPlayVisits({ data: provided, onRefresh, onPa
   const selected = data?.slots?.find(slot => slot.id === slotId);
   const privateClosing = selected ? privatePartyClosingToConfirm(selected, data?.private_party_days ?? []) : null;
   const privateDay = data?.private_party_days?.find(row => selected && row.date === day(selected.starts_at));
-  const needsAcknowledgment = Boolean(privateClosing || (selected && !privateDay && isLastOpenPlayArrival(selected)));
+  const needsAcknowledgment = Boolean(privateClosing || (selected && (!privateDay || privateDay.reopens_at) && isLastOpenPlayArrival(selected)));
   useEffect(() => { setAcknowledged(false); setPartyConfirmed(false); }, [slotId, privateClosing, selected?.has_shared_party]);
   useEffect(() => {
     if (!data?.reservations) return;
@@ -69,8 +69,8 @@ export default function UpcomingOpenPlayVisits({ data: provided, onRefresh, onPa
       <span className={styles.eyebrow}>Your visit is reserved</span><h3>{dateLabel(row.slot!.starts_at)}</h3>
       <p>ARRIVAL WINDOW: {hour(row.slot!.starts_at)}–{hour(row.slot!.ends_at)} Eastern · {row.child_count} child{row.child_count === 1 ? '' : 'ren'} · {row.adult_count} adult{row.adult_count === 1 ? '' : 's'}</p>
       <p><strong>UNLIMITED STAY until closing.</strong></p>
-      {data?.private_party_days?.filter(d => d.date === day(row.slot!.starts_at)).map(d => <p className={styles.closingNotice} key={d.date}>{overlapsPrivateParty(row.slot!, [d]) ? 'Your arrival window overlaps a private-party closure. Please choose another time below.' : `Open Play closes at ${hour(d.starts_at)} for a private party.`}</p>)}
-      {!data?.private_party_days?.some(d => d.date === day(row.slot!.starts_at)) && isLastOpenPlayArrival(row.slot!) && <p>Your arrival window is 4–5 PM. We close at 6 PM.</p>}
+      {data?.private_party_days?.filter(d => d.date === day(row.slot!.starts_at) && (!d.reopens_at || overlapsPrivateParty(row.slot!, [d]))).map(d => <p className={styles.closingNotice} key={d.date}>{overlapsPrivateParty(row.slot!, [d]) ? 'Your arrival window overlaps a private-party closure. Please choose another time below.' : `Open Play closes at ${hour(d.starts_at)} for a private party.`}</p>)}
+      {!data?.private_party_days?.some(d => !d.reopens_at && d.date === day(row.slot!.starts_at)) && isLastOpenPlayArrival(row.slot!) && <p>Your arrival window is 4–5 PM. We close at 6 PM.</p>}
       <p>{row.payment_status === 'paid' ? 'Paid online' : row.payment_status === 'covered' ? 'Admission included' : row.payment_status === 'review' ? 'Payment under review — please contact us before paying again.' : `$${(row.amount_cents / 100).toFixed(2)} · ${row.payment_choice === 'now' ? 'Online payment pending' : 'Pay at the counter'}`}</p>
       <div className={styles.actions}>
         {Date.parse(row.slot!.starts_at) > Date.now() && <button type="button" disabled={busy} onClick={() => { setEditing(row.id); setDate(day(row.slot!.starts_at)); setSlotId(''); setError(''); setSuccess(''); }}>Change reservation</button>}
