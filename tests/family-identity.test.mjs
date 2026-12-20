@@ -260,3 +260,29 @@ test('multiple established families with matching verified phones remain review-
   assert.equal((await reconcileGuestWaiverFamily(admin, 'waiver')).status, 'review');
   assert.equal(admin.writes.length, 0);
 });
+
+test('reconciliation finds a matching account after the first thousand adults', async () => {
+  const { db, admin } = fixture();
+  db.people.unshift(...Array.from({ length: 1020 }, (_, index) => ({ ...adult, id: `other-${index}`, household_id: `other-${index}`, first_name: 'Unrelated' })));
+  const result = await reconcileGuestWaiverFamily(admin, 'waiver', false);
+  assert.equal(result.status, 'match'); assert.equal(result.household_id, target);
+  assert.equal(admin.writes.length, 0);
+});
+
+test('staff linking records the confirmer and refuses a changed target before writing', async () => {
+  const { db, admin } = fixture();
+  assert.equal((await reconcileGuestWaiverFamily(admin, 'waiver', true, false, 'staff-user', 'wrong-target')).status, 'review');
+  assert.equal(admin.writes.length, 0);
+  assert.equal((await reconcileGuestWaiverFamily(admin, 'waiver', true, false, 'staff-user', target)).status, 'linked');
+  assert.equal(db.waivers[0].agreement_snapshot.family_reconciliation.staff_confirmed_by, 'staff-user');
+});
+
+test('a second matching family beyond the first thousand adults prevents a false unique merge', async () => {
+  const { db, admin } = fixture();
+  db.people.push(...Array.from({ length: 1020 }, (_, index) => ({ ...adult, id: `unrelated-${index}`, household_id: `unrelated-${index}`, first_name: 'Unrelated' })));
+  db.households.push({ ...family, id: 'second-match' });
+  db.people.push({ ...adult, id: 'second-adult', household_id: 'second-match' }, { ...child, id: 'second-child', household_id: 'second-match' });
+  db.household_members.push({ household_id: 'second-match', user_id: 'user', role: 'caregiver' });
+  assert.equal((await reconcileGuestWaiverFamily(admin, 'waiver')).status, 'review');
+  assert.equal(admin.writes.length, 0);
+});
