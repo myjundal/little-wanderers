@@ -5,9 +5,10 @@ export function memoryAdmin(tables, users = {}) {
     auth: { admin: { getUserById: async id => ({ data: { user: users[id] }, error: null }) } },
     from(table) {
       if (!(table in tables)) throw Error('Unexpected table ' + table);
-      const filters = []; let action = '', value, one = false, upsertOptions;
+      const filters = []; let action = '', value, one = false, upsertOptions; let start = 0, end = Infinity;
       const q = {
         select() { return q; }, order() { return q; }, limit() { return q; },
+        range(a, b) { start = a; end = b + 1; return q; },
         eq(key, value) { filters.push(row => row[key] === value); return q; },
         neq(key, value) { filters.push(row => row[key] !== value); return q; },
         is(key, value) { filters.push(row => row[key] === value); return q; },
@@ -32,7 +33,7 @@ export function memoryAdmin(tables, users = {}) {
             if (!tables[table].some(row => row[key] === value[key])) tables[table].push(structuredClone(value));
             writes.push({ table, action, value: structuredClone(value) });
           }
-          resolve({ data: structuredClone(one ? rows[0] ?? null : rows), error: null });
+          resolve({ data: structuredClone(one ? rows[0] ?? null : rows.slice(start, end)), error: null });
         },
       }; return q;
     },

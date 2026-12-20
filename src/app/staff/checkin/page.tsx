@@ -3,6 +3,7 @@ import { startVisiblePolling } from '@/lib/visible-polling';
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import StaffToolNav from '@/components/staff/StaffToolNav';
+import FamilyWaiverLink from '@/components/staff/FamilyWaiverLink';
 import FamilyStaffNotes from '@/components/staff/FamilyStaffNotes';
 import FamilyStaffNotesQuickEdit from '@/components/staff/FamilyStaffNotesQuickEdit';
 import FamilyStaffFlags, { useFamilyStaffFlags } from '@/components/staff/FamilyStaffFlags';
@@ -578,6 +579,7 @@ export default function StaffCheckinPage() {
         <p>Ask the parent or legal guardian to open <a href="/waiver" target="_blank" rel="noreferrer">thelittlewanderers.com/waiver</a> on their own device, sign in to the account showing these children, and complete the waiver.</p>
         <p>After signing, recheck here. Your visitor selection will stay selected.</p>
         <button type="button" disabled={locked || loading} onClick={() => void openFamily(family.id, true)}>Recheck waiver</button>
+        <FamilyWaiverLink key={family.id} familyId={family.id} onLinked={() => openFamily(family.id, true)} />
         <p><a href="#admission-help">Already signed? Find and connect the waiver below.</a></p>
       </aside>}
       {checkinBlockReason && <p id="checkin-block-reason" style={{ color: waiverBlocked ? '#8a4b0f' : '#655876', fontWeight: 600 }}>{checkinBlockReason}</p>}

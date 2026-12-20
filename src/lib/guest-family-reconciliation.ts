@@ -122,10 +122,11 @@ async function completeWalkInBirthdays(admin: SupabaseClient, link: WalkInLink, 
  * Each waiver's household and covered IDs change in one database statement. The directory
  * alias is committed last, so an interrupted attempt stays visible and can safely retry.
  */
-export async function reconcileGuestWaiverFamily(admin: SupabaseClient, waiverId: string, apply = true, reviewVisits = false) {
+export async function reconcileGuestWaiverFamily(admin: SupabaseClient, waiverId: string, apply = true, reviewVisits = false, staffUserId?: string, expectedTargetId?: string) {
   if (apply && reviewVisits) throw new Error('Visited families require a separate, reviewed history migration.');
   const waiver = checked(await admin.from('waivers').select('id,household_id,source,signed_by_user_id,agreement_snapshot,covered_person_ids,email,phone').eq('id', waiverId).maybeSingle());
   if (!waiver || waiver.source !== 'guest_website' || waiver.signed_by_user_id || waiver.agreement_snapshot?.email_verified !== false) return { status: 'ineligible' };
+  if (expectedTargetId && waiver.household_id !== expectedTargetId && waiver.agreement_snapshot?.family_reconciliation) return { status: 'review' };
   const savedLink = waiver.agreement_snapshot?.family_reconciliation;
   if (savedLink?.source_household_id && savedLink?.target_household_id === waiver.household_id) {
     // Finish an interrupted link before looking for a new match. The immutable
@@ -159,8 +160,14 @@ export async function reconcileGuestWaiverFamily(admin: SupabaseClient, waiverId
   if (sourceWaivers.length > 100 || sourceWaivers.some(row => row.source !== 'guest_website' || row.signed_by_user_id
     || row.agreement_snapshot?.email_verified !== false || !(row.covered_person_ids?.length)
     || row.covered_person_ids.some((id: string) => !children.some(child => child.id === id)))) return { status: 'review' };
-  const adultRows = checked(await admin.from('people').select('id,household_id,role,first_name,last_name,birthdate').eq('role', 'adult').limit(2001)) as Person[];
-  if (adultRows.length > 2000) throw new Error('Family directory requires a narrower review.');
+  const adultRows: Person[] = [];
+  // PostgREST caps responses at 1,000 even when a higher limit is requested.
+  for (let offset = 0; ; offset += 500) {
+    const page = checked(await admin.from('people').select('id,household_id,role,first_name,last_name,birthdate')
+      .eq('role', 'adult').order('id').range(offset, offset + 499)) as Person[];
+    adultRows.push(...page);
+    if (page.length < 500) break;
+  }
   const candidateIds = [...new Set(adultRows.filter(person => person.household_id !== sourceId && !aliases.has(person.household_id)
     && identityName(person.first_name) === identityName(adults[0].first_name)
     && (!identityName(person.last_name) || identityName(person.last_name) === identityName(adults[0].last_name))).map(person => person.household_id))];
@@ -197,12 +204,14 @@ export async function reconcileGuestWaiverFamily(admin: SupabaseClient, waiverId
   const candidates = established.length ? established : matches;
   if (candidates.length !== 1) return { status: 'review' };
   const target = candidates[0];
+  if (expectedTargetId && target.family.id !== expectedTargetId) return { status: 'review' };
   const idMap = new Map(children.map((child, index) => [child.id, target.targetIds[index]]));
   if (!apply) return { status: 'match', source_id: sourceId, household_id: target.family.id, waiver_ids: sourceWaivers.map(row => row.id), person_ids: Object.fromEntries(idMap) };
   for (const row of sourceWaivers) {
     const link = { source_household_id: sourceId, target_household_id: target.family.id,
       original_covered_person_ids: row.covered_person_ids, person_ids: Object.fromEntries(idMap), linked_at: new Date().toISOString(),
-      match_basis: target.walkIn ? 'same_day_staff_walkin' : 'guardian_contact_children' };
+      match_basis: target.walkIn ? 'same_day_staff_walkin' : 'guardian_contact_children',
+      ...(staffUserId ? { staff_confirmed_by: staffUserId, staff_confirmed_at: new Date().toISOString() } : {}) };
     checked(await admin.from('waivers').update({ household_id: target.family.id, covered_person_ids: row.covered_person_ids.map((id: string) => idMap.get(id)!),
       agreement_snapshot: { ...row.agreement_snapshot, family_reconciliation: link } })
       .eq('id', row.id).eq('household_id', sourceId));
