@@ -116,7 +116,7 @@ test('server fixes signer, family, text, children and expiration; photo refusal 
 test('check-in only uses authenticated staff identity and never trusts QR-supplied amounts or group size', async () => {
   let args;
   const api = loadModule('src/app/api/checkin/route.ts', {
-    '@/lib/family-checkin': {}, '@/lib/infant-sibling-admission': {}, '@/lib/square-client': {},
+    '@/lib/family-gift-card': {}, '@/lib/family-checkin': {}, '@/lib/infant-sibling-admission': {}, '@/lib/square-client': {},
     '@/lib/soft-opening-payments': {reconcileOpenPlayPayments: async()=>{}},
     '@/lib/authz': { requireStaffContext: async () => ({ ok: true, user: { id: 'staff' }, role: 'staff', admin: { from: () => ({select(){return this;},eq(){return this;},maybeSingle:async()=>({data:null,error:null})}), rpc: async (_name, values) => { args = values; return { data: { ok: false, code: 'waiver_required' } }; } } }) },
     '@/lib/waiver-content': content,
@@ -133,7 +133,7 @@ test('check-in only uses authenticated staff identity and never trusts QR-suppli
 test('check-in allows an unpaid online reservation while preserving server waiver and duplicate checks', async () => {
   let options, called = false;
   const api = loadModule('src/app/api/checkin/route.ts', {
-    '@/lib/family-checkin': {}, '@/lib/infant-sibling-admission': {}, '@/lib/square-client': {},
+    '@/lib/family-gift-card': {}, '@/lib/family-checkin': {}, '@/lib/infant-sibling-admission': {}, '@/lib/square-client': {},
     '@/lib/soft-opening-payments': { reconcileOpenPlayPayments: async (_db, household, value) => { assert.equal(household, 'family'); options = value; } },
     '@/lib/authz': { requireStaffContext: async () => ({ ok: true, user: { id: 'staff' }, role: 'staff', admin: {
       from: () => ({ select(){ return this; }, eq(){ return this; }, maybeSingle: async () => ({ data: { household_id: 'family' }, error: null }) }),
