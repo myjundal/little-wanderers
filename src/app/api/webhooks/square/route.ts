@@ -21,7 +21,7 @@ import { verifyAdmissionPos, type PosSale } from '@/lib/square-admission-pos';
 import { squareRequest, type SquareOrder } from '@/lib/square-client';
 import { reconcileClassCheckout, type ClassCheckout } from '@/lib/class-checkout';
 import { verifyClassCounterPos } from '@/lib/class-counter-pos';
-import { notifyGiftCardOrder } from '@/lib/gift-card-notifications';
+import { isGiftCardPayment, notifyGiftCardRedemption, notifyGiftCardOrder } from '@/lib/gift-card-notifications';
 
 const SUPA = () =>
   createClient(
@@ -56,6 +56,10 @@ export async function POST(req: NextRequest) {
   // eGift page. Use the same order key as payment events to send only once.
   if (eventType === 'gift_card.activity.created') {
     const activity = payload?.data?.object?.gift_card_activity;
+    if (activity?.type === 'REDEEM' && activity.redeem_activity_details?.payment_id) {
+      try { await notifyGiftCardRedemption(supa, activity.redeem_activity_details.payment_id); }
+      catch { return new Response('Gift card payment verification pending', { status: 503 }); }
+    }
     const details = activity?.type === 'ACTIVATE' ? activity.activate_activity_details : activity?.type === 'LOAD' ? activity.load_activity_details : null;
     if (details?.order_id) {
       try {
@@ -96,6 +100,7 @@ export async function POST(req: NextRequest) {
   const posPayment = payload?.data?.object?.payment;
   if (['payment.created', 'payment.updated'].includes(eventType) && posPayment?.status === 'COMPLETED' && posPayment.order_id) {
     try {
+      if (posPayment.id && isGiftCardPayment(posPayment)) await notifyGiftCardRedemption(supa, posPayment.id);
       let reference = typeof posPayment.note === 'string' ? posPayment.note : '';
       if (!reference.startsWith('LW admission ') && !reference.startsWith('LW class ')) {
         const { order } = await squareRequest<{ order: SquareOrder }>(`/v2/orders/${encodeURIComponent(posPayment.order_id)}`);

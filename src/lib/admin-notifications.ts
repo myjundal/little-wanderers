@@ -73,15 +73,16 @@ function getWebsiteNotificationEmail() {
 
 export function giftCardPurchaseNotificationEmail(input: {
   orderId: string; amountCents: number; paidAt: string;
-  buyerEmail?: string | null; receiptUrl?: string | null;
+  buyerEmail?: string | null; receiptUrl?: string | null; redemption?: boolean; totalCents?: number;
 }) {
   return {
     to: getWebsiteNotificationEmail(),
-    subject: `Gift card purchased: ${formatPrice(input.amountCents)}`,
+    subject: `Gift card ${input.redemption ? 'payment' : 'purchased'}: ${formatPrice(input.amountCents)}`,
     html: renderOperationalNotification({
-      title: 'Little Wanderers gift card purchase completed',
+      title: input.redemption ? 'Little Wanderers gift card payment completed' : 'Little Wanderers gift card purchase completed',
       rows: [
-        ['Gift card purchase', formatPrice(input.amountCents)],
+        [input.redemption ? 'Paid with gift card' : 'Gift card purchase', formatPrice(input.amountCents)],
+        ...(input.redemption ? [['Receipt total', formatPrice(input.totalCents)] as [string, string | null]] : []),
         ['Paid (Eastern)', new Date(input.paidAt).toLocaleString('en-US', { timeZone: 'America/New_York' })],
         ['Buyer email', input.buyerEmail],
         ['Status', 'Payment completed'],

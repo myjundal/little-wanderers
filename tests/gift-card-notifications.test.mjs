@@ -9,7 +9,7 @@ const order = () => ({ id: 'gift-order', location_id: 'live-location', state: 'C
 const payment = () => ({ id: 'paid-receipt', order_id: 'gift-order', location_id: 'live-location', status: 'COMPLETED',
   created_at: '2026-11-21T17:00:00Z', total_money: amount(6600), buyer_email_address: '<parent>@example.com', receipt_url: 'https://squareup.com/receipt/preview/example' });
 function fixture({ environment = 'production' } = {}) {
-  const rows = new Map(), mails = [], reads = [], state = { mailOk: true, failSave: false, payment: payment() };
+  const rows = new Map(), mails = [], reads = [], state = { mailOk: true, failSave: false, payment: payment(), order: order(), payments: {} };
   const admin = { from() {
     let operation = 'read', record, filters = {};
     const q = { select() { return q; }, eq(k, v) { filters[k] = v; return q; }, maybeSingle() { return q; }, single() { return q; },
@@ -24,7 +24,7 @@ function fixture({ environment = 'production' } = {}) {
   } };
   const api = loadSquareModules({ env: { SQUARE_ENVIRONMENT: environment, SQUARE_LOCATION_ID: 'live-location' }, mocks: {
     '@/lib/email-campaigns': { sendResendEmail: async input => { mails.push(structuredClone(input)); return state.mailOk ? { ok: true, id: 'email-id' } : { ok: false }; } },
-    '@/lib/square-client': { squareConfig: () => ({ environment, locationId: 'live-location' }), squareRequest: async path => { reads.push(path); return path.includes('/payments/') ? { payment: state.payment } : { order: order() }; } },
+    '@/lib/square-client': { squareConfig: () => ({ environment, locationId: 'live-location' }), squareRequest: async path => { reads.push(path); return path.includes('/payments/') ? { payment: state.payments[path.split('/').at(-1)] || state.payment } : { order: state.order }; } },
   } }).load('src/lib/gift-card-notifications.ts');
   return { api, admin, rows, mails, reads, state };
 }
@@ -124,4 +124,59 @@ test('signed gift-card purchase activities are handled before legacy event loggi
     assert.equal((await post('ACTIVATE')).status, fails ? 503 : 200); assert.deepEqual(calls, ['gift-order']);
     assert.equal((await post('REDEEM')).status, 200); assert.equal(calls.length, 1);
   }
+});
+
+function redemptionFixture() {
+  const h = fixture();
+  h.state.order.line_items = [{ item_type: 'ITEM', name: 'Open Play', total_money: amount(1600) }, { item_type: 'ITEM', name: 'Coffee', total_money: amount(5000) }];
+  h.state.payment.amount_money = amount(6600);
+  h.state.payment.source_type = 'CARD';
+  h.state.payment.card_details = { card: { card_brand: 'SQUARE_GIFT_CARD', last_4: '1234' } };
+  return h;
+}
+test('gift-card payment sends a separate redemption email once, without card credentials', async () => {
+  const h = redemptionFixture();
+  assert.equal((await h.api.notifyGiftCardRedemption(h.admin, 'paid-receipt')).sent, true);
+  assert.equal(h.mails[0].subject, 'Gift card payment: $66.00');
+  assert.match(h.mails[0].html, /Paid with gift card/);
+  assert.doesNotMatch(h.mails[0].html, /1234|purchased|card_number|gift_card_gan/);
+  assert.equal(h.mails[0].idempotencyKey, 'gift-card-redemption/production/gift-order');
+  assert.equal((await h.api.notifyGiftCardRedemption(h.admin, 'paid-receipt')).reason, 'already_sent');
+  assert.equal(h.mails.length, 1);
+});
+test('gift card plus bank card emails the redeemed portion only after every tender completes', async () => {
+  const h = redemptionFixture();
+  h.state.payment.amount_money = amount(1000); h.state.payment.total_money = amount(1000);
+  h.state.order.tenders.push({ payment_id: 'bank-receipt' });
+  h.state.payments['bank-receipt'] = { ...payment(), id: 'bank-receipt', amount_money: amount(5600), total_money: amount(5600), status: 'PENDING' };
+  await assert.rejects(() => h.api.notifyGiftCardRedemption(h.admin, 'paid-receipt'));
+  assert.equal(h.mails.length, 0);
+  h.state.payments['bank-receipt'].status = 'COMPLETED';
+  assert.equal((await h.api.notifyGiftCardRedemption(h.admin, 'paid-receipt')).sent, true);
+  assert.equal(h.mails[0].subject, 'Gift card payment: $10.00');
+  assert.match(h.mails[0].html, /\$66.00/);
+});
+test('redemption replay rejects an unrelated receipt, pending payment and refund', async () => {
+  for (const change of [h => h.state.order.tenders = [], h => h.state.payment.status = 'PENDING']) {
+    const h = redemptionFixture(); change(h);
+    await assert.rejects(() => h.api.notifyGiftCardRedemption(h.admin, 'paid-receipt'));
+    assert.equal(h.mails.length, 0);
+  }
+  const h = redemptionFixture(); h.state.payment.refunded_money = amount(100);
+  assert.equal((await h.api.notifyGiftCardRedemption(h.admin, 'paid-receipt')).reason, 'refunded');
+  assert.equal(h.mails.length, 0);
+});
+
+test('signed gift-card admission payment both notifies and settles its exact frozen family sale', async () => {
+  const calls = [], sale = '50000000-0000-4000-8000-000000000001';
+  const admin = { from(table) { const q = { select(){return q;},eq(){return q;},maybeSingle:async()=>({data:{id:sale,environment:'production',status:'open'}}) }; assert.equal(table,'admission_pos_sales'); return q; } };
+  const route = loadSquareModules({mocks:{
+    'next/server':{}, '@supabase/supabase-js':{createClient:()=>admin},
+    '@/lib/square-webhook':{verifySquareWebhook:()=>true},
+    '@/lib/gift-card-notifications':{isGiftCardPayment:p=>p.card_details?.card?.card_brand==='SQUARE_GIFT_CARD',notifyGiftCardRedemption:async(_db,id)=>calls.push(['email',id])},
+    '@/lib/square-admission-pos':{verifyAdmissionPos:async(_db,stored,order)=>calls.push(['settle',stored.id,order])},
+    '@/lib/square-client':{squareEnvironment:()=> 'production'},
+  }}).load('src/app/api/webhooks/square/route.ts');
+  const result=await route.POST(new Request('https://example.com/api/webhooks/square',{method:'POST',body:JSON.stringify({type:'payment.updated',data:{object:{payment:{id:'gift-payment',status:'COMPLETED',order_id:'gift-order',note:`LW admission ${sale}`,card_details:{card:{card_brand:'SQUARE_GIFT_CARD'}}}}}})}));
+  assert.equal(result.status,200); assert.deepEqual(calls,[['email','gift-payment'],['settle',sale,'gift-order']]);
 });
