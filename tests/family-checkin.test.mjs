@@ -20,6 +20,7 @@ function harness({ missing = false, mixed = false, failAt = -1, duplicateAt = -1
     return {data:index===failAt?{ok:false,code:'waiver_required',error:'Waiver required'}:index===duplicateAt?{ok:false,code:'already_checked_in'}:{ok:true,checkin_id:'visit-'+index},error:null};
   } };
   const mod=loadSquareModules({mocks:{
+    '@/lib/family-gift-card':{autoPayAfterCheckin:async()=>({status:'not_configured'})},
     '@/lib/open-play-reservations':{isUuid:value=>ids.includes(value)},
     '@/lib/square-client':{squareEnvironment:()=> 'production'},
     '@/lib/soft-opening-payments':{reconcileOpenPlayPayments:async(_db,family,options)=>{calls.push(['payment',family,options]);if(paymentFailure)throw Error('Pending review');}},

@@ -1,3 +1,4 @@
+import { autoPayAfterCheckin } from '@/lib/family-gift-card';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isUuid } from '@/lib/open-play-reservations';
 import { reconcileOpenPlayPayments } from '@/lib/soft-opening-payments';
@@ -65,6 +66,13 @@ export async function checkInFamily(context: Context, ids: unknown, source: unkn
       }
     } catch { return Response.json({ ok: false, results, error: 'Check-in saved. Refresh admission status before collecting payment.' }, { status: 503 }); }
   }
+  let giftCardPayment;
+  if (!failure && successful.length) {
+    giftCardPayment = await autoPayAfterCheckin(context.admin, families[0], context.user.id);
+    if (giftCardPayment.status === 'paid') for (const entry of successful) {
+      if (entry.payment_status === 'due' && (entry.price_cents ?? 0) > 0) entry.payment_status = 'paid';
+    }
+  }
   return failure ? Response.json({ ok: false, results, code: failure.code, error: failure.error }, { status: failure.status })
-    : Response.json({ ok: true, results });
+    : Response.json({ ok: true, results, gift_card_payment: giftCardPayment });
 }

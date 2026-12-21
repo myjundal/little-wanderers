@@ -1,3 +1,4 @@
+import { autoPayAfterCheckin } from '@/lib/family-gift-card';
 import { checkInFamily } from '@/lib/family-checkin';
 import { readInfantSiblingAdmission } from '@/lib/infant-sibling-admission';
 import { squareEnvironment } from '@/lib/square-client';
@@ -47,6 +48,10 @@ export async function POST(req: Request) {
         data.price_cents = priced.price_cents; data.payment_status = priced.payment_status; data.infant_sibling_free = priced.infant_sibling_free;
       }
     } catch { return Response.json({ok:false,error:'Check-in saved. Refresh admission status before collecting payment.'},{status:503}); }
+  }
+  if (data?.ok && person.data?.household_id) {
+    data.gift_card_payment = await autoPayAfterCheckin(context.admin, person.data.household_id, context.user.id);
+    if (data.gift_card_payment.status === 'paid' && data.payment_status === 'due') data.payment_status = 'paid';
   }
   const status = data?.ok ? 200 : data?.code === 'not_found' ? 404 : data?.code === 'forbidden' ? 403 : 409;
   return Response.json(data, { status });

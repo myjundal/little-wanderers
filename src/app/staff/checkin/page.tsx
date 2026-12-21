@@ -343,6 +343,7 @@ export default function StaffCheckinPage() {
     checkinBusy.current = true;
     setCheckingIn(true);
     let refreshed = false;
+    let giftCardMessage = '';
     try {
       const remaining = peopleIds.filter(id => !visits.some(visit => visit.person_id === id));
       if (remaining.length) {
@@ -351,6 +352,8 @@ export default function StaffCheckinPage() {
         const result = await response.json();
         if (result.code === 'waiver_required') setFamily(previous => previous ? { ...previous, waiver_status: 'required' } : previous);
         if (!response.ok || !result.ok) throw new Error(result.error || 'Unable to record check-in.');
+        if (result.gift_card_payment?.status === 'paid') giftCardMessage = 'Check-in complete. Admission paid with the family’s saved gift card.';
+        if (result.gift_card_payment?.status === 'review') giftCardMessage = result.gift_card_payment.message;
       }
       setPeopleIds([]);
       const currentVisits = await refreshPayments();
@@ -359,7 +362,7 @@ export default function StaffCheckinPage() {
       setCompletion({ familyName: family.name || 'Selected family', visitors: family.people.filter(person => peopleIds.includes(person.id)).map(personName) });
       setQuery('');
       setDeskRefresh(value => value + 1);
-      setMessage('Check-in complete. Review the family total and continue to Square for payment.');
+      setMessage(giftCardMessage || 'Check-in complete. Review the family total and continue to Square for payment.');
     } catch (error) { setMessage(`${error instanceof Error ? error.message : 'Unable to check in.'} Any entries already recorded are shown below. Select remaining visitors to retry.`); }
     finally { if (!refreshed) { await refreshPayments().catch(error => setMessage(error.message)); setDeskRefresh(value => value + 1); } checkinBusy.current = false; setCheckingIn(false); }
   }
