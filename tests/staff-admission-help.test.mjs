@@ -136,3 +136,15 @@ test('review notes use the authenticated staff identity, survive retries and clo
  assert.deepEqual((await db.query('select * from checkins order by id')).rows,before);
  assert.equal((await (await route.GET()).json()).cases.length,0);
 });
+
+test('receipt search finds split gift-card admission when each payment is below the family total', async t => {
+ const {db}=await fixture(t);
+ await db.query("insert into checkins(id,person_id,household_id,price_cents,payment_status) values($1,$2,$3,1600,'due')",[visit,child,target]);
+ const money=amount=>({amount,currency:'USD'}),date=new Date().toISOString();
+ const payments=[{id:'gift-leg',amount_money:money(1000),card_details:{card:{card_brand:'SQUARE_GIFT_CARD',last_4:'7788'}}},{id:'bank-leg',amount_money:money(600)}].map(p=>({...p,order_id:'split-order',location_id:'test-location',status:'COMPLETED',created_at:date,updated_at:date}));
+ const order={id:'split-order',location_id:'test-location',state:'COMPLETED',total_money:money(1600),line_items:[{name:'General Admission',total_money:money(1600)}],tenders:payments.map(p=>({payment_id:p.id}))};
+ const fetch=async url=>Response.json(String(url).includes('/orders/')?{order}:String(url).includes('/payments?')?{payments}:{payment:payments.find(p=>String(url).endsWith(p.id))});
+ const api=loadSquareModules({fetch}).load('src/lib/staff-admission-help.ts');
+ const result=await api.searchHelpReceipts(localSquareAdmin(db),target,day,'7788');
+ assert.equal(result.receipts.length,1);assert.equal(result.receipts[0].order_id,'split-order');assert.equal(result.receipts[0].admission_cents,1600);
+});

@@ -6,7 +6,7 @@ import { squareConfig, squareRequest, type SquareMoney, type SquareOrder } from 
 type GiftOrder = SquareOrder;
 type Payment = { id: string; order_id?: string; location_id?: string; status?: string; created_at?: string;
   total_money?: SquareMoney; amount_money?: SquareMoney; tip_money?: SquareMoney; refunded_money?: SquareMoney;
-  buyer_email_address?: string; receipt_url?: string };
+  source_type?: string; card_details?: { card?: { card_brand?: string } }; buyer_email_address?: string; receipt_url?: string };
 type Email = { to: string; subject: string; html: string };
 type Notice = { version: 1; prepared_at: string; email: Email; sent_at?: string; email_id?: string };
 const provider = 'gift-card-owner-email';
@@ -17,17 +17,17 @@ function usd(value: SquareMoney | undefined) {
 }
 
 /** Read completed provider receipts; never issue, load, redeem or charge a card. */
-export async function notifyGiftCardOrder(admin: SupabaseClient, order: GiftOrder) {
+export async function notifyGiftCardOrder(admin: SupabaseClient, order: GiftOrder, redemption = false) {
   if (squareConfig().environment !== 'production') return { sent: false, reason: 'sandbox' };
-  // A purchase is identified by Square's item type, never by the payment's source
-  // or a product name. Spending a gift card must not produce a purchase email.
+  // Purchases use Square's gift-card item type. Redemptions have a separate
+  // receipt-verified amount, email subject and durable delivery key.
   const giftItems = (order.line_items ?? []).filter(item => item.item_type === 'GIFT_CARD');
-  if (!giftItems.length) return { sent: false, reason: 'not_gift_card' };
+  if (!redemption && !giftItems.length) return { sent: false, reason: 'not_gift_card' };
   if (order.location_id !== squareConfig().locationId || order.state !== 'COMPLETED') throw new Error('Gift card order is not completed.');
-  const amount = giftItems.reduce((sum, item) => sum + usd(item.total_money), 0);
+  let amount = redemption ? usd(order.total_money) : giftItems.reduce((sum, item) => sum + usd(item.total_money), 0);
   if (!amount) return { sent: false, reason: 'no_payment' };
   if (!Number.isSafeInteger(amount) || amount > usd(order.total_money)) throw new Error('Gift card total needs review.');
-  const key = `gift-card-purchase/production/${order.id}`;
+  const key = `gift-card-${redemption ? 'redemption' : 'purchase'}/production/${order.id}`;
   const existing = await admin.from('webhook_log').select('payload').eq('provider', provider).eq('event_id', key).maybeSingle();
   if (existing.error) throw new Error('Unable to check gift card notification.');
   if (existing.data?.payload?.sent_at) return { sent: false, reason: 'already_sent' };
@@ -35,6 +35,7 @@ export async function notifyGiftCardOrder(admin: SupabaseClient, order: GiftOrde
   let notice = existing.data?.payload as Notice | undefined;
   if (!notice) {
     const ids = [...new Set((order.tenders ?? []).map(tender => tender.payment_id).filter((id): id is string => Boolean(id)))];
+    if (redemption && ids.length !== order.tenders?.length) throw new Error('Gift card tender references need review.');
     if (!ids.length) throw new Error('Gift card order has no payment receipt.');
     const payments = await Promise.all(ids.map(async id => {
       const { payment } = await squareRequest<{ payment: Payment }>(`/v2/payments/${encodeURIComponent(id)}`);
@@ -47,11 +48,15 @@ export async function notifyGiftCardOrder(admin: SupabaseClient, order: GiftOrde
     // A refund update is not a new purchase notification.
     if (completed.some(payment => payment.refunded_money && usd(payment.refunded_money) > 0)) return { sent: false, reason: 'refunded' };
     if (completed.some(payment => !payment.created_at || !Number.isFinite(Date.parse(payment.created_at)))) throw new Error('Gift card payment date needs review.');
+    if (redemption) {
+      amount = completed.filter(isGiftCardPayment).reduce((sum, payment) => sum + (payment.total_money ? usd(payment.total_money) : usd(payment.amount_money) + (payment.tip_money ? usd(payment.tip_money) : 0)), 0);
+      if (!amount) return { sent: false, reason: 'not_gift_card_redemption' };
+    }
     const first = [...completed].sort((a, b) => a.created_at!.localeCompare(b.created_at!))[0];
     const receipt = completed.find(payment => payment.receipt_url)?.receipt_url;
     const safeReceipt = receipt && /^https:\/\/([a-z0-9-]+\.)*squareup\.com\//i.test(receipt) ? receipt : null;
     notice = { version: 1, prepared_at: new Date().toISOString(), email: giftCardPurchaseNotificationEmail({
-      orderId: order.id, amountCents: amount, paidAt: first.created_at!,
+      orderId: order.id, amountCents: amount, paidAt: first.created_at!, redemption, totalCents: usd(order.total_money),
       buyerEmail: completed.find(payment => payment.buyer_email_address)?.buyer_email_address,
       receiptUrl: safeReceipt,
     }) };
@@ -81,7 +86,21 @@ export async function notifyGiftCardPayment(admin: SupabaseClient, paymentId: st
   if (payment.id !== paymentId || payment.location_id !== squareConfig().locationId || payment.status !== 'COMPLETED' || !payment.order_id) throw new Error('Completed gift card payment required.');
   const { order } = await squareRequest<{ order: GiftOrder }>(`/v2/orders/${encodeURIComponent(payment.order_id)}`);
   if (order.id !== payment.order_id) throw new Error('Gift card order does not match its payment.');
-  return notifyGiftCardOrder(admin, order);
+  return notifyGiftCardOrder(admin, order, isGiftCardPayment(payment));
+}
+
+export function isGiftCardPayment(payment: Pick<Payment, 'source_type' | 'card_details'>) {
+  return payment.source_type === 'GIFT_CARD' || payment.card_details?.card?.card_brand === 'SQUARE_GIFT_CARD';
+}
+
+/** Fetch the provider receipt again; webhook fields only decide whether to inspect it. */
+export async function notifyGiftCardRedemption(admin: SupabaseClient, paymentId: string) {
+  const { payment } = await squareRequest<{ payment: Payment }>(`/v2/payments/${encodeURIComponent(paymentId)}`);
+  if (payment.id !== paymentId || payment.location_id !== squareConfig().locationId || payment.status !== 'COMPLETED' || !payment.order_id) throw new Error('Completed gift card payment required.');
+  if (!isGiftCardPayment(payment)) return { sent: false, reason: 'not_gift_card_redemption' };
+  const { order } = await squareRequest<{ order: GiftOrder }>(`/v2/orders/${encodeURIComponent(payment.order_id)}`);
+  if (order.id !== payment.order_id || !order.tenders?.some(tender => tender.payment_id === paymentId)) throw new Error('Gift card order does not match its payment.');
+  return notifyGiftCardOrder(admin, order, true);
 }
 
 type Subscription = { id: string; enabled?: boolean; notification_url?: string; event_types?: string[]; signature_key?: string };

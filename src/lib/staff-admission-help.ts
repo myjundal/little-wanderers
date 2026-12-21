@@ -70,7 +70,9 @@ export async function searchHelpReceipts(admin: SupabaseClient, family: string, 
     for (const payment of result.payments ?? []) {
       if (payment.status !== 'COMPLETED' || payment.location_id !== config.locationId || !payment.order_id || (payment.refunded_money?.amount ?? 0) !== 0) continue;
       if (term && ![payment.id, payment.order_id, payment.receipt_number, payment.receipt_url, payment.card_details?.card?.last_4].some(value => value?.toLowerCase().includes(term))) continue;
-      if ((payment.amount_money?.amount ?? 0) >= expected) candidates.set(payment.order_id, payment);
+      // One gift-card or bank-card leg can be smaller than admission.
+      // Verify the full order and every tender before offering the receipt.
+      if ((payment.amount_money?.amount ?? 0) > 0) candidates.set(payment.order_id, payment);
     }
     cursor = result.cursor;
     if (!cursor) break;
