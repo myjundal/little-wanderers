@@ -99,14 +99,17 @@ export async function POST(req: NextRequest) {
   // Run before event logging so failed verification remains retryable by Square.
   const posPayment = payload?.data?.object?.payment;
   if (['payment.created', 'payment.updated'].includes(eventType) && posPayment?.status === 'COMPLETED' && posPayment.order_id) {
-    try {
+    const complete = async (message: string) => {
       if (posPayment.id && isGiftCardPayment(posPayment)) await notifyGiftCardRedemption(supa, posPayment.id);
+      return new Response(message, { status: 200 });
+    };
+    try {
       let reference = typeof posPayment.note === 'string' ? posPayment.note : '';
       if (!reference.startsWith('LW admission ') && !reference.startsWith('LW class ')) {
         const { order } = await squareRequest<{ order: SquareOrder }>(`/v2/orders/${encodeURIComponent(posPayment.order_id)}`);
         if (order.id !== posPayment.order_id) throw new Error('Payment order mismatch');
         await notifyGiftCardOrder(supa, order);
-        if (isPosMembershipOrder(order)) { await syncPosMembership(supa, order.id); return new Response('Membership payment verified', { status: 200 }); }
+        if (isPosMembershipOrder(order)) { await syncPosMembership(supa, order.id); return await complete('Membership payment verified'); }
         reference = order.line_items?.find(item => item.note?.startsWith('LW admission ') || item.note?.startsWith('LW class '))?.note ?? '';
       }
       const classMatch = /^LW class ([0-9a-f-]{36})$/i.exec(reference);
@@ -114,7 +117,7 @@ export async function POST(req: NextRequest) {
         const sale = await supa.from('square_checkout_attempts').select('*').eq('id',classMatch[1]).eq('kind','class').eq('environment',squareEnvironment()).maybeSingle();
         if (sale.error || !sale.data?.payload?.counter_pos) throw new Error('Class counter payment not found');
         await verifyClassCounterPos(supa,sale.data as ClassCheckout,posPayment.order_id);
-        return new Response('Class counter payment verified',{status:200});
+        return await complete('Class counter payment verified');
       }
       const match = /^LW admission ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(reference);
       if (match) {
@@ -125,7 +128,7 @@ export async function POST(req: NextRequest) {
           try {
             if (sale.order_id===posPayment.order_id) {
               const invoice = await reconcileAdmissionEmailInvoice(supa,sale as PosSale);
-              if (invoice) return new Response('Admission invoice verified',{status:200});
+              if (invoice) return await complete('Admission invoice verified');
             }
             await verifyAdmissionPos(supa, sale as PosSale, posPayment.order_id);
           }
@@ -134,11 +137,12 @@ export async function POST(req: NextRequest) {
             // The provider-verified catalog receipt then covers entry instead.
             const membership = await syncPosMembership(supa, posPayment.order_id);
             if (membership.status === 'not_membership') throw error;
-            return new Response('Membership payment verified', { status: 200 });
+            return await complete('Membership payment verified');
           }
-          return new Response('Admission payment verified', { status: 200 });
+          return await complete('Admission payment verified');
         }
       }
+      await complete('Square payment verified');
     } catch { return new Response('Admission receipt verification pending', { status: 503 }); }
   }
   if (['payment.created', 'payment.updated', 'invoice.payment_made'].includes(eventType)) {

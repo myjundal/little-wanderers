@@ -178,5 +178,5 @@ test('signed gift-card admission payment both notifies and settles its exact fro
     '@/lib/square-client':{squareEnvironment:()=> 'production'},
   }}).load('src/app/api/webhooks/square/route.ts');
   const result=await route.POST(new Request('https://example.com/api/webhooks/square',{method:'POST',body:JSON.stringify({type:'payment.updated',data:{object:{payment:{id:'gift-payment',status:'COMPLETED',order_id:'gift-order',note:`LW admission ${sale}`,card_details:{card:{card_brand:'SQUARE_GIFT_CARD'}}}}}})}));
-  assert.equal(result.status,200); assert.deepEqual(calls,[['email','gift-payment'],['settle',sale,'gift-order']]);
+  assert.equal(result.status,200); assert.deepEqual(calls,[['settle',sale,'gift-order'],['email','gift-payment']]);
 });
