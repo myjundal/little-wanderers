@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { isOpenPlayArrivalAvailable, SOFT_OPENING_START_DATE } from '@/lib/open-play-reservations';
 import AvailabilityCalendar, { type CalendarSlot } from '@/components/calendar/AvailabilityCalendar';
 import { reservationAdmissionLabel, type ReservationAdmissionStatus } from '@/lib/admission-payment-status';
+import MembershipBadge from '@/components/staff/MembershipBadge';
 
 type Slot = {
   id: string;
@@ -220,10 +221,11 @@ export default function OpenPlayReservationsAdmin({ canManage, onCheckIn, onRese
     .filter((reservation) => slots.some((slot) => slot.id === reservation.slot_id && easternYmd(slot.starts_at) === selectedDate))
     .sort((a, b) => new Date(a.slot?.starts_at ?? a.created_at).getTime() - new Date(b.slot?.starts_at ?? b.created_at).getTime()), [reservations, slots, selectedDate]);
   const selectedDayTotals = reservationTotals(selectedDayReservations);
+  const selectedSlotReservations = selectedDayReservations.filter(reservation => reservation.slot_id === selectedSlot?.id);
   const allTotals = reservationTotals(reservations);
 
   useEffect(() => {
-    if (!selectedSlotId && selectedSlot?.id) setSelectedSlotId(selectedSlot.id);
+    if (selectedSlot?.id !== selectedSlotId) setSelectedSlotId(selectedSlot?.id ?? '');
   }, [selectedSlot?.id, selectedSlotId]);
 
   const buildSlotAction = (status: 'open' | 'closed'): SlotActionInput | null => {
@@ -367,7 +369,7 @@ export default function OpenPlayReservationsAdmin({ canManage, onCheckIn, onRese
             const children = active.reduce((sum, item) => sum + Number(item.child_count ?? 0), 0);
             const selected = selectedSlot?.id === slot.id;
             return (
-              <button key={slot.id} type="button" onClick={() => setSelectedSlotId(slot.id)} style={{ minHeight: 90, textAlign: 'left', border: selected ? '2px solid #A78BCB' : '1px solid #eadfff', borderRadius: 14, background: selected ? '#fff' : '#fffdf9', padding: 12, color: '#4f3f82' }}>
+              <button key={slot.id} type="button" aria-pressed={selected} aria-controls="open-play-window-reservations" onClick={() => setSelectedSlotId(slot.id)} style={{ minHeight: 90, textAlign: 'left', border: selected ? '2px solid #A78BCB' : '1px solid #eadfff', borderRadius: 14, background: selected ? '#fff' : '#fffdf9', padding: 12, color: '#4f3f82', cursor: 'pointer' }}>
                 <strong style={{ display: 'block' }}>{formatWindow(slot.starts_at, slot.ends_at)}</strong>
                 <span style={{ display: 'block', marginTop: 6, color: slot.status === 'closed' ? '#8a3f6b' : '#6d6480' }}>
                   {slot.is_private_party_blocked ? 'Private party · arrivals end 3pm' : slot.status === 'closed' ? 'Closed' : `${children}/${slot.capacity_children} children`}
@@ -378,18 +380,18 @@ export default function OpenPlayReservationsAdmin({ canManage, onCheckIn, onRese
         </div>
       </section>
 
-      <section style={{ display: 'grid', gap: 12 }}>
-        <h2 style={{ margin: 0, color: '#4f3f82' }}>Reservations for {selectedDate}</h2>
-        {selectedDayReservations.length === 0 ? (
+      <section id="open-play-window-reservations" aria-live="polite" style={{ display: 'grid', gap: 12 }}>
+        <h2 style={{ margin: 0, color: '#4f3f82' }}>Reservations for {selectedDate}{selectedSlot ? ` · ${formatWindow(selectedSlot.starts_at, selectedSlot.ends_at)}` : ''}</h2>
+        {selectedSlotReservations.length === 0 ? (
           <article style={{ border: '1px solid #e8dfef', borderRadius: 16, background: '#fffdf9', padding: 16, color: '#6d6480' }}>
-            No reservations or cancellations for this date yet.
+            No reservations or cancellations for this time window yet.
           </article>
-        ) : selectedDayReservations.map((reservation) => (
+        ) : selectedSlotReservations.map((reservation) => (
           <article key={reservation.id} style={{ border: '1px solid #e8dfef', borderRadius: 16, background: reservation.status === 'cancelled' ? '#fff8fb' : '#fffdf9', padding: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
               <div>
                 <p style={{ margin: 0, color: '#7a63a5', fontWeight: 900 }}>{reservation.slot ? formatRange(reservation.slot.starts_at, reservation.slot.ends_at) : 'Open Play reservation'}</p>
-                <h3 style={{ margin: '6px 0 0', color: '#4f3f82' }}>{reservation.household_name ?? reservation.contact_email ?? 'Household'}</h3>
+                <h3 style={{ margin: '6px 0 0', color: '#4f3f82' }}>{reservation.household_name ?? reservation.contact_email ?? 'Household'}{(reservation.admission_status === 'membership' || reservation.admission_status === 'paid_or_membership' || (!reservation.admission_status && reservation.payment_status === 'covered' && reservation.payment_choice === 'membership')) && <MembershipBadge />}</h3>
                 <p style={{ margin: '6px 0 0', color: '#6d6480' }}>
                   {reservation.child_count} child{reservation.child_count === 1 ? '' : 'ren'} · {reservation.adult_count} adult{reservation.adult_count === 1 ? '' : 's'}
                 </p>
