@@ -10,7 +10,8 @@ import FamilyStaffFlags, { useFamilyStaffFlags } from '@/components/staff/Family
 import StaffDashboard from '@/components/staff/StaffDashboard';
 import { arrivalGroups, familyArrival, childAgeOn, type ArrivalCard, type DeskPerson, type DeskFamily } from '@/lib/admission-arrivals';
 import { admissionDate, admissionTime, stayLabel, stayMinutes } from '@/lib/admission-stays';
-import { admissionPaymentLabel, reservationAdmissionLabel } from '@/lib/admission-payment-status';
+import { admissionIsMembership, admissionPaymentLabel, reservationAdmissionLabel } from '@/lib/admission-payment-status';
+import MembershipBadge from '@/components/staff/MembershipBadge';
 import AdmissionStayStatistics from '@/components/staff/AdmissionStayStatistics';
 import AdmissionHelp from '@/components/staff/AdmissionHelp';
 import AdmissionEmailInvoice from '@/components/staff/AdmissionEmailInvoice';
@@ -489,10 +490,11 @@ export default function StaffCheckinPage() {
       : booked?.admission_status === 'review' ? 'Check payment' : booked?.admission_status === 'pending' ? 'Checking payment'
       : booked?.admission_status === 'due' ? 'Pay at desk' : '';
     const children = item.people.filter(person => person.role === 'child' && (!card.reservation?.child_ids?.length || card.reservation.child_ids.includes(person.id))).map(personName).join(', ');
+    const hasMembership = booked?.admission_status === 'membership' || booked?.admission_status === 'paid_or_membership' || todayVisits.some(admissionIsMembership);
     return <article key={card.reservation?.id ?? item.id} data-family-id={item.id} data-arrival-state={departed ? 'checked-out' : card.arrived ? 'checked-in' : 'waiting'} className={`${styles.familyRow} ${horizontal ? styles.familyCard : ''} ${departed ? styles.checkedOut : card.arrived ? styles.checkedIn : styles.waiting} ${activeFamily === item.id ? styles.selectedFamily : ''}`}>
       <div className={horizontal ? styles.cardArrivalTime : styles.arrivalTime}>{booked ? <><strong>{timeLabel(booked.slot.starts_at)}</strong>{query.trim() && <span>{new Date(booked.slot.starts_at).toLocaleDateString('en-US', {timeZone:'America/New_York',month:'short',day:'numeric'})}</span>}</> : <span>Walk-in</span>}</div>
       <div className={styles.familySummary}>
-        <h3>{item.name || personName(item.people.find(person => person.role === 'adult') || item.people[0] || { id: '', first_name: 'Family', last_name: null, role: '', birthdate: null })}</h3>
+        <h3>{item.name || personName(item.people.find(person => person.role === 'adult') || item.people[0] || { id: '', first_name: 'Family', last_name: null, role: '', birthdate: null })}{hasMembership && <MembershipBadge />}</h3>
         {children && <p className={styles.childNames}>{children}</p>}
         <FamilyStaffFlags flags={privateFlags.flags[item.id]} />
         <FamilyStaffNotesQuickEdit familyId={item.id} familyName={item.name || 'Family'}
