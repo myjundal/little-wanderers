@@ -1,47 +1,64 @@
-import type { CSSProperties } from 'react';
-
-import { CLASS_START_NOTE } from '@/lib/class-config';
-import PublicUpcomingClasses from '@/components/classes/PublicUpcomingClasses';
 import JanuarySeriesInterest from '@/components/classes/JanuarySeriesInterest';
-import PreRegistrationNotice from '@/components/classes/PreRegistrationNotice';
-import { getPublicClasses } from '@/lib/public-class-data';
+import styles from './winter-classes.module.css';
 
 export const metadata = {
-  title: 'Classes & Programs — Little Wanderers',
-  description:
-    'Small-group classes and children’s programs at Little Wanderers Play Studio & Cafe in West Hartford, CT.',
+  title: 'Winter 2027 Classes — Little Wanderers',
+  description: 'Explore January and February 2027 classes at Little Wanderers, including Little Theatre & Tales with Playhouse Theatre Academy.',
 };
 
-const pageStyle = {
-  maxWidth: 1080,
-  margin: '20px auto',
-  padding: 'clamp(20px, 4vw, 34px)',
-  borderRadius: 32,
-  border: '1px solid rgba(255,255,255,0.72)',
-  background: 'linear-gradient(180deg, rgba(255,255,255,0.86) 0%, rgba(247,242,255,0.92) 100%)',
-  boxShadow: '0 24px 50px rgba(123, 106, 168, 0.1)',
-} satisfies CSSProperties;
-
-export default async function ClassesPage() {
-  const classes = await getPublicClasses(60);
+export default function ClassesPage() {
   return (
-    <main style={pageStyle}>
-      <section style={{ marginBottom: 24 }}>
-        <p style={{ margin: '0 0 8px', color: '#7b6aa8', fontSize: 13, fontWeight: 900, letterSpacing: 0, textTransform: 'uppercase' }}>
-          Classes & Events
-        </p>
-        <h1 style={{ margin: 0, color: '#4b4360', fontSize: 'clamp(2rem, 5vw, 3.7rem)', lineHeight: 1.05 }}>
-          Little Wanderers Classes & Events
-        </h1>
-        <p style={{ maxWidth: 740, margin: '14px 0 0', color: '#6f628d', fontSize: '1.05rem', lineHeight: 1.75 }}>
-          Playful small-group programs for curious kids and families. Choose the classes and dates that work for your family, then pay once to confirm your seats. Registration is open to everyone. Spaces are limited.
-        </p>
-        <p style={{ color: '#6f628d', fontWeight: 700 }}>{CLASS_START_NOTE}</p>
-        <JanuarySeriesInterest />
-        <p style={{ color: '#6f628d', lineHeight: 1.7 }}>Regular drop-in classes (excluding Ms. Jamie’s art class) need at least 2 confirmed children. If fewer than 2 are registered at 7:00 AM Eastern on class day, we’ll cancel and email registered families options to move to the following week or receive a refund. Ms. Jamie’s five-session series is separate.</p>
-        <PreRegistrationNotice />
+    <main className={styles.page}>
+      <header className={styles.hero}>
+        <p className={styles.eyebrow}>Little Wanderers · Winter 2027</p>
+        <h1>New year,<br />new adventures.</h1>
+        <p>A little imagination. A new discovery.<br />Playful classes to grow together this winter.</p>
+        <div className={styles.months}><a href="#january">Explore January <span aria-hidden="true">↘</span></a><a href="#february">Explore February <span aria-hidden="true">↘</span></a></div>
+        <span className={styles.sparkle} aria-hidden="true">✧</span>
+      </header>
+      <section id="january" className={styles.month} aria-labelledby="january-title">
+        <div className={styles.sectionHeading}><h2 id="january-title">Starting in January</h2><span>2027</span></div>
+        <article className={styles.feature}>
+          <div className={styles.featureBody}>
+            <span className={styles.confirmed}>Schedule confirmed</span>
+            <h3>Little Theatre &amp; Tales</h3>
+            <p className={styles.partner}>In partnership with Playhouse Theatre Academy</p>
+            <div className={styles.tags}><span>Ages 0–2 with caregivers</span><span>45 minutes</span></div>
+            <p>Explore music, movement, sensory play, imagination, and storytelling together.</p>
+            <p className={styles.artist}>Teaching artist: Meg Jabaily</p>
+          </div>
+          <div className={styles.schedule}>
+            <p className={styles.eyebrow}>Four Thursdays · One little adventure</p>
+            <strong className={styles.time}>10:00–10:45 AM</strong>
+            <p>January 7, 14, 21 &amp; 28, 2027</p>
+            <p className={styles.timezone}>All times Eastern</p>
+            <dl className={styles.prices}><div><dt>Four-class series</dt><dd>$120</dd></div><div><dt>Drop-in</dt><dd>$30</dd></div><div><dt>Additional sibling series</dt><dd>$100</dd></div></dl>
+            <div className={styles.registration}>Registration opening soon</div>
+            <p className={styles.registrationNote}>Join the interest list below for registration updates.</p>
+          </div>
+        </article>
+        <div className={styles.januaryGrid}>
+          <article className={styles.card}><span className={styles.soon}>Coming Soon</span><h3>Spanish</h3><p className={styles.details}>Ages 2–4 · Drop-off</p><p>Mondays at 10:30 AM<br />Beginning January</p><p className={styles.muted}>Exact dates to be announced</p></article>
+          <article className={styles.card}><span className={styles.soon}>Coming Soon</span><h3>Ballet</h3><p>Beginning January</p><p className={styles.muted}>Dates and time to be announced</p></article>
+          <article className={styles.card}><span className={styles.soon}>Coming Soon</span><h3>Music</h3><p>Beginning January</p><p className={styles.muted}>Dates and time to be announced</p></article>
+        </div>
       </section>
-      <PublicUpcomingClasses classes={classes} />
+      <section id="february" className={styles.month} aria-labelledby="february-title">
+        <div className={styles.sectionHeading}><h2 id="february-title">Starting in February</h2><span>2027</span></div>
+        <div className={styles.februaryGrid}>
+          <article className={styles.card}>
+            <span className={styles.soon}>Coming Soon</span><h3>Page to Stage</h3>
+            <p className={styles.partner}>In partnership with Playhouse Theatre Academy</p>
+            <p className={styles.details}>Ages 4–6 · After-school, drop-off · 60 minutes</p>
+            <p>Children’s literature comes to life through creative drama, imaginative play, music, movement, and hands-on activities that invite young learners to step inside the stories they read.</p>
+            <p className={styles.artist}>Teaching artist: Shaughn Aderhold</p>
+            <p className={styles.muted}>Beginning February · Dates and time to be announced</p>
+          </article>
+          <article className={styles.card}><span className={styles.soon}>Coming Soon</span><h3>Art</h3><p>Beginning February</p><p className={styles.muted}>Dates and time to be announced</p></article>
+        </div>
+      </section>
+      <JanuarySeriesInterest />
+      <p className={styles.footerNote}>A season of stories, movement &amp; little discoveries.</p>
     </main>
   );
 }

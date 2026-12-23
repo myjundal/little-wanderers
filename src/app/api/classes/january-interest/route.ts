@@ -22,7 +22,6 @@ export async function POST(req: Request) {
     const body=await req.json();
     if(typeof body?.interested!=='boolean') return Response.json({ok:false,error:'Choose whether to save your interest.'},{status:400,headers});
     const db=createAdminSupabaseClient();
-    if(body.interested && await readJanuaryRelease(db)) return Response.json({ok:false,error:'January dates are already available. Refresh to view the schedule.'},{status:409,headers});
     return Response.json({ok:true,...await saveJanuaryInterest(db,user.email,body.interested)},{headers});
   } catch {return Response.json({ok:false,error:'Unable to save your interest. Please try again.'},{status:500,headers});}
 }
