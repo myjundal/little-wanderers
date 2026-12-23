@@ -154,3 +154,33 @@ test('December theme labels stay attached to the exact date',()=>{
   assert.equal(classSessionTheme({schedule_note:'Holiday-themed Spanish.'}),'Holiday theme');
   assert.match(classDateLabel('2026-12-14T14:30:00Z'),/Mon, Dec 14/);
 });
+
+test('the consolidated list preserves fourteen existing contacts when interest is saved again',async()=>{
+  const contacts=Array.from({length:14},(_,index)=>contact(`family-${index}`));
+  const h=harness({contacts});
+  const originalContacts=structuredClone(h.tables.contacts);
+  const originalTags=structuredClone(h.tables.contact_tags);
+  for(const row of contacts) await h.saveJanuaryInterest(h.db,row.email,true);
+  assert.deepEqual(h.tables.contacts,originalContacts);
+  assert.deepEqual(h.tables.contact_tags,originalTags);
+  await h.saveJanuaryInterest(h.db,'new-family@example.com',true);
+  await h.saveJanuaryInterest(h.db,'NEW-FAMILY@example.com',true);
+  assert.equal(h.tables.contact_tags.length,15);
+  assert.equal(h.tables.contacts.length,15);
+  assert.equal(h.sends.length,0);
+});
+
+test('general interest stays open after January dates are published without publishing or sending',async()=>{
+  const saves=[];
+  const route=loadModule('src/app/api/classes/january-interest/route.ts',{
+    '@/lib/supabase/server':{createServerSupabaseClient:async()=>({auth:{getUser:async()=>({data:{user:{id:'user',email:'family@example.com',email_confirmed_at:'2026-12-01'}}})}})},
+    '@/lib/supabase/admin':{createAdminSupabaseClient:()=>({})},
+    '@/lib/january-class-interest':{
+      readJanuaryRelease:async()=>({sessions:[session]}),
+      saveJanuaryInterest:async(db,email,interested)=>{saves.push({email,interested});return {interested,email_updates_enabled:true};},
+    },
+  });
+  const response=await route.POST(new Request('https://example.com/api/classes/january-interest',{method:'POST',body:JSON.stringify({interested:true})}));
+  assert.equal(response.status,200);
+  assert.deepEqual(saves,[{email:'family@example.com',interested:true}]);
+});
