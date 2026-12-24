@@ -30,7 +30,7 @@
 .prices { padding-top:16px; margin:16px 0 22px; border-top:1px solid #e2d6ec; }
 .prices > div { display:flex; justify-content:space-between; gap:12px; padding:5px 0; font-size:12px; }
 .prices dd { margin:0; font-weight:600; color:#55416b; }
-.registration { padding:12px 16px; text-align:center; border-radius:12px; border:1px solid #d4c4e1; color:#6c5781; background:#ebe2f3; font-size:12px; font-weight:600; }
+.registration { display:block; padding:12px 16px; text-align:center; border-radius:12px; border:1px solid #d4c4e1; color:#6c5781; background:#ebe2f3; font-size:12px; font-weight:600; }
 .schedule .registrationNote { font-size:10px; text-align:center; line-height:1.7; margin-top:10px; }
 .januaryGrid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin-top:16px; }
 .card { padding:24px; background:#fffefa; border:1px solid #e6ddec; border-radius:20px; min-width:0; }

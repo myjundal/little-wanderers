@@ -1,4 +1,5 @@
 import JanuarySeriesInterest from '@/components/classes/JanuarySeriesInterest';
+import Link from 'next/link';
 import styles from './winter-classes.module.css';
 
 export const metadata = {
@@ -20,7 +21,7 @@ export default function ClassesPage() {
         <div className={styles.sectionHeading}><h2 id="january-title">Starting in January</h2><span>2027</span></div>
         <article className={styles.feature}>
           <div className={styles.featureBody}>
-            <span className={styles.confirmed}>Schedule confirmed</span>
+            <span className={styles.confirmed}>Registration open</span>
             <h3>Little Theatre &amp; Tales</h3>
             <p className={styles.partner}>In partnership with Playhouse Theatre Academy</p>
             <div className={styles.tags}><span>Ages 0–2 with caregivers</span><span>45 minutes</span></div>
@@ -33,8 +34,8 @@ export default function ClassesPage() {
             <p>January 7, 14, 21 &amp; 28, 2027</p>
             <p className={styles.timezone}>All times Eastern</p>
             <dl className={styles.prices}><div><dt>Four-class series</dt><dd>$120</dd></div><div><dt>Drop-in</dt><dd>$30</dd></div><div><dt>Additional sibling series</dt><dd>$100</dd></div></dl>
-            <div className={styles.registration}>Registration opening soon</div>
-            <p className={styles.registrationNote}>Join the interest list below for registration updates.</p>
+            <Link className={styles.registration} href="/landing/classschedule#class-date-booking">Register &amp; pay</Link>
+            <p className={styles.registrationNote}>8 children per class. Payment confirms your seat.<br />For the $100 sibling series, pay for the first child’s four dates, then select the next child and all four dates.</p>
           </div>
         </article>
         <div className={styles.januaryGrid}>

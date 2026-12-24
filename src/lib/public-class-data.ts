@@ -1,6 +1,7 @@
 import 'server-only';
 import { unstable_cache } from 'next/cache';
-import { earliestClassTime, CLASS_TERM_END_AT } from '@/lib/class-config';
+import { earliestClassTime, isClassDateOpen } from '@/lib/class-config';
+import { JANUARY_THEATRE_END_AT } from '@/lib/january-theatre';
 import { createAdminSupabaseClient } from '@/lib/supabase/admin';
 import { classDropInPrice } from '@/lib/class-drop-in-pricing';
 import type { PublicClassItem } from '@/lib/public-classes';
@@ -20,27 +21,27 @@ async function selectClasses(limit: number) {
     .from('classes')
     .select(CLASS_SELECT)
     .gte('start_time', earliestClassTime())
-    .lt('start_time', CLASS_TERM_END_AT)
+    .lt('start_time', JANUARY_THEATRE_END_AT)
     .eq('status', 'scheduled')
     .order('start_time', { ascending: true })
     .limit(limit)
     .abortSignal(AbortSignal.timeout(5000));
 
-  if (!primary.error) return (primary.data ?? []) as ClassRow[];
+  if (!primary.error) return ((primary.data ?? []) as ClassRow[]).filter(isClassDateOpen);
   if (!isMissingClassDetailColumn(primary.error.message)) throw primary.error;
 
   const fallback = await admin
     .from('classes')
     .select(CLASS_SELECT_BASE)
     .gte('start_time', earliestClassTime())
-    .lt('start_time', CLASS_TERM_END_AT)
+    .lt('start_time', JANUARY_THEATRE_END_AT)
     .eq('status', 'scheduled')
     .order('start_time', { ascending: true })
     .limit(limit)
     .abortSignal(AbortSignal.timeout(5000));
 
   if (fallback.error) throw fallback.error;
-  return (fallback.data ?? []) as ClassRow[];
+  return ((fallback.data ?? []) as ClassRow[]).filter(isClassDateOpen);
 }
 
 const readPublicClasses = unstable_cache(async (): Promise<PublicClassItem[]> => {
@@ -56,7 +57,7 @@ const readPublicClasses = unstable_cache(async (): Promise<PublicClassItem[]> =>
     schedule_note: item.schedule_note ?? null,
     schedule_label: item.schedule_label ?? null,
   }));
-}, ['public-class-catalog-v5'], { revalidate: 300, tags: ['public-class-catalog'] });
+}, ['public-class-catalog-v6'], { revalidate: 300, tags: ['public-class-catalog'] });
 
 // Share metadata only. Seat counts stay live, and API failures must propagate.
 export async function getPublicClassCatalog(limit = 200): Promise<PublicClassItem[]> {

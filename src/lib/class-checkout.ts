@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { squareConfig, squareRequest, squareSiteUrl, assertSquarePaymentUrl, assertUsd, type SquareOrder } from '@/lib/square-client';
 import { buildPrePopulatedData } from '@/lib/square';
-import { CLASS_TERM_END_AT, CLASS_HOLIDAY_DATE } from '@/lib/class-config';
+import { isClassDateOpen } from '@/lib/class-config';
 import { classDropInPrice } from '@/lib/class-drop-in-pricing';
 import { readClassDateQuote, type ClassDateQuote } from '@/lib/class-date-pricing';
 
@@ -50,8 +50,8 @@ export async function quoteClassSelection(db: SupabaseClient, input: { household
   const child = checked(await db.from('people').select('id').eq('id', input.request.person_id).eq('household_id', input.householdId).eq('role', 'child').maybeSingle());
   if (!child) throw new Error('Choose a child in your family.');
   const classes = checked(await db.from('classes').select('id,title,status,start_time,price_cents').in('id', input.request.items.map(item => item.class_id))) ?? [];
-  if (classes.length !== input.request.items.length || classes.some(row => row.status !== 'scheduled' || (!input.allowStarted && Date.parse(row.start_time) <= Date.now()) || Date.parse(row.start_time) >= Date.parse(CLASS_TERM_END_AT)
-    || new Date(row.start_time).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) === CLASS_HOLIDAY_DATE)) throw new Error('Choose an available upcoming class date through December 17.');
+  if (classes.length !== input.request.items.length || classes.some(row => row.status !== 'scheduled' || (!input.allowStarted && Date.parse(row.start_time) <= Date.now())
+    || !isClassDateOpen(row))) throw new Error('Choose an available upcoming class date.');
   const dropInClasses = classes.map(row => ({ ...row, price_cents: classDropInPrice(row) }));
   return { classes, quote: await readClassDateQuote(db, input.householdId, input.request.person_id, dropInClasses) };
 }
@@ -95,7 +95,8 @@ export async function startClassCheckout(db: SupabaseClient, input: { householdI
   const lines = input.request.items.map((item, index) => {
     const row = classes.find(c => c.id === item.class_id)!;
     return { ...attempt.payload.line_items[index], name: row.title, note: dateLabel(row.start_time)
-      + (attempt.payload.pricing?.lines.some(line => line.class_id === row.id && line.discount_cents > 0) ? ' · 20% sibling discount' : '') };
+      + (attempt.payload.pricing?.lines.some(line => line.class_id === row.id && line.discount_cents > 0)
+        ? (attempt.payload.pricing.policy === 'january-theatre-sibling-v1' ? ' · Additional sibling four-class series' : ' · 20% sibling discount') : '') };
   });
   const providerRequest = {
     idempotency_key: `lw-class-${attempt.id}`,

@@ -45,6 +45,74 @@ async function fixture(t, overrides={}) {
  return {db,admin,user,family,child,sibling,sessions,flow,request,start,pay,requests,orders,payments,runtime};
 }
 
+async function theatreFixture(t) {
+ const h=await fixture(t);
+ const program=h.runtime.load('src/lib/january-theatre.ts');
+ for(const session of program.JANUARY_THEATRE_SESSIONS) await h.db.query(
+  "insert into classes(id,title,status,price_cents,capacity,start_time) values($1,$2,'scheduled',3000,8,$3)",
+  [session.id,program.JANUARY_THEATRE_TITLE,session.start_time]);
+ const ids=program.JANUARY_THEATRE_SESSIONS.map(row=>row.id);
+ const start=(personId=h.child,selected=ids)=>h.flow.startClassCheckout(h.admin,{householdId:h.family,userId:h.user,
+  request:h.flow.classCheckoutRequest({person_id:personId,items:selected.map(class_id=>({class_id}))})});
+ return {...h,program,ids,start};
+}
+
+test('January theatre four-date $120 checkout confirms all dates; additional sibling pays exactly $100',async t=>{
+ const h=await theatreFixture(t),first=await h.start();
+ assert.equal(first.expected_amount_cents,12000);assert.equal(first.payload.assignments.length,4);
+ assert(first.payload.assignments.every(row=>row.person_id===h.child));
+ assert.equal((await h.start()).id,first.id);
+ h.pay(first);assert.equal((await h.flow.reconcileClassCheckout(h.admin,first)).status,'completed');
+ const second=await h.start(h.sibling);
+ assert.equal(second.expected_amount_cents,10000);assert.equal(second.payload.pricing.discount_cents,2000);
+ assert.equal(second.payload.pricing.policy,'january-theatre-sibling-v1');
+ assert(second.payload.line_items.every(row=>row.base_price_money.amount===2500));
+ const provider=h.requests.filter(row=>row.body?.order).at(-1).body.order;
+ assert(provider.line_items.every(row=>/Additional sibling four-class series/.test(row.note)));
+ assert(provider.line_items.every(row=>!/20%/.test(row.note)));
+ h.pay(second);assert.equal((await h.flow.reconcileClassCheckout(h.admin,second)).status,'completed');
+ assert.equal((await h.db.query("select count(*)::int n from class_registrations where status='scheduled'")).rows[0].n,8);
+});
+
+test('January theatre drop-in remains $30 per child even when a sibling has all four dates',async t=>{
+ const h=await theatreFixture(t),first=await h.start();h.pay(first);await h.flow.reconcileClassCheckout(h.admin,first);
+ const dropin=await h.start(h.sibling,[h.ids[0]]);
+ assert.equal(dropin.expected_amount_cents,3000);assert.equal(dropin.payload.assignments.length,1);
+});
+
+test('unpaid interest, cancelled bookings, or dates split between siblings do not unlock $100 series',async t=>{
+ for(const status of ['preregistered','cancelled']) {
+  const h=await theatreFixture(t);
+  for(const id of h.ids) await h.db.query('insert into class_registrations(class_id,person_id,household_id,status) values($1,$2,$3,$4)',[id,h.sibling,h.family,status]);
+  assert.equal((await h.start()).expected_amount_cents,12000);
+ }
+ const h=await theatreFixture(t),third=crypto.randomUUID();
+ await h.db.query("insert into people(id,household_id,role) values($1,$2,'child')",[third,h.family]);
+ for(const [index,id] of h.ids.entries()) await h.db.query("insert into class_registrations(class_id,person_id,household_id,status) values($1,$2,$3,'scheduled')",[id,index%2?h.sibling:third,h.family]);
+ assert.equal((await h.start()).expected_amount_cents,12000);
+});
+
+test('January theatre prices and exact dates are enforced; other January classes stay closed',async t=>{
+ const h=await theatreFixture(t);
+ await h.db.query('update classes set price_cents=1 where id=$1',[h.ids[0]]);
+ await assert.rejects(h.start(),/price changed/);
+ await h.db.query("update classes set price_cents=3000,start_time='2027-01-08T15:00:00Z' where id=$1",[h.ids[0]]);
+ await assert.rejects(h.start(),/available upcoming/);
+ await h.db.query("update classes set start_time='2027-01-07T15:00:00Z',title='Spanish' where id=$1",[h.ids[0]]);
+ await assert.rejects(h.start(),/available upcoming/);
+ assert.equal(h.requests.length,0);
+});
+
+test('January theatre holds the eighth seat and blocks a ninth before creating any payment',async t=>{
+ const h=await theatreFixture(t);
+ for(const id of h.ids) for(let i=0;i<7;i++) await h.db.query("insert into class_registrations(class_id,person_id,household_id,status) values($1,$2,$3,'scheduled')",[id,crypto.randomUUID(),crypto.randomUUID()]);
+ const eighth=await h.start();assert.equal(eighth.payload.assignments.length,4);
+ const family=crypto.randomUUID(),child=crypto.randomUUID();
+ await h.db.query('insert into households(id) values($1)',[family]);await h.db.query("insert into people(id,household_id,role) values($1,$2,'child')",[child,family]);
+ await assert.rejects(h.flow.startClassCheckout(h.admin,{householdId:family,userId:h.user,request:h.flow.classCheckoutRequest({person_id:child,items:h.ids.map(class_id=>({class_id}))})}),/enough seats/);
+ assert.equal(h.requests.filter(row=>row.method==='POST').length,1);
+});
+
 test('new families can buy multiple dates once; server pricing and selected child are retained across retries',async t=>{
  const h=await fixture(t),a=await h.start();
  assert.equal(a.expected_amount_cents,5500);assert.equal(a.payload.assignments.length,2);
