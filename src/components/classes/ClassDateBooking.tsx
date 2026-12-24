@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import BookingWaiverNextStep from '@/components/waivers/BookingWaiverNextStep';
-import { CLASS_TERM_END_AT, CLASS_HOLIDAY_DATE } from '@/lib/class-config';
+import { isClassDateOpen } from '@/lib/class-config';
+import { isJanuaryTheatreSession, JANUARY_THEATRE_TITLE } from '@/lib/january-theatre';
 import { classSessionTheme } from '@/lib/public-classes';
 import styles from './class-registration.module.css';
 import type { ClassDateQuote } from '@/lib/class-date-pricing';
@@ -32,9 +33,7 @@ export default function ClassDateBooking({ classes, registrations, selectedChild
   const handledRegistrationRequest = useRef<number | null>(null);
   const callbacks = useRef({ onPaid, onRestoreChild });
   callbacks.current = { onPaid, onRestoreChild };
-  const sessions = useMemo(() => classes.filter(row => row.price_cents > 0
-    && Date.parse(row.start_time) < Date.parse(CLASS_TERM_END_AT)
-    && new Date(row.start_time).toLocaleDateString('en-CA', { timeZone: 'America/New_York' }) !== CLASS_HOLIDAY_DATE), [classes]);
+  const sessions = useMemo(() => classes.filter(row => row.price_cents > 0 && isClassDateOpen(row)), [classes]);
   const groups = useMemo(() => {
     const result = new Map<string, Session[]>();
     for (const row of sessions) result.set(row.title, [...(result.get(row.title) ?? []), row]);
@@ -160,10 +159,11 @@ export default function ClassDateBooking({ classes, registrations, selectedChild
   };
   if (!sessions.length) return null;
   return <section id="class-date-booking" className={styles.booking} aria-label="Choose class dates and pay">
-    <header><p className={styles.eyebrow}>Final two weeks · December 7–17</p><h2>Choose your dates & pay</h2><p>Choose one date or both remaining dates for each class, then pay once for the child selected above. Open to all families.</p><p>Holiday Spanish meets December 14 only at 9:30 AM. Ballet on December 16 has a Christmas theme. Both art classes are available one session at a time.</p><p>Regular drop-in classes (excluding Ms. Jamie’s art class) need at least 2 confirmed children. We check at 7:00 AM Eastern on class day. If the minimum is not met, we’ll email options to move to the following week or receive a refund.</p></header>
+    <header><p className={styles.eyebrow}>January 2027 · Registration open</p><h2>Choose your dates & pay</h2><p>Select all four Theatre &amp; Tales dates for the $120 series, or choose individual drop-in dates at $30 each. Pay once for the child selected above.</p><p>Ages 0–2 with caregivers · 8 children per class · Thursdays, 10:00–10:45 AM Eastern.</p><p>Additional siblings: $100 for all four dates. Complete the first child’s four-date payment, then select the next child above and all four dates. The family price is checked before payment. Individual drop-in dates are $30 per child.</p></header>
     <div className={styles.dateGroups}>{groups.map(group => <fieldset key={group.title} disabled={locked || busy || restoring} className={styles.dateGroup}>
       <legend>{group.title} <span>{money(group.dates[0].price_cents)} / class</span></legend>
       <p>{time(group.dates[0].start_time)}–{time(group.dates[0].end_time)} · Eastern{group.dates[0].age_range ? ` · Ages ${group.dates[0].age_range}` : ''}{group.dates[0].instructor_name ? ` · ${group.dates[0].instructor_name}` : ''}</p>
+      {group.title === JANUARY_THEATRE_TITLE && group.dates.length === 4 && group.dates.every(isJanuaryTheatreSession) && <button type="button" onClick={() => changeSelection([...new Set([...ids, ...group.dates.filter(row => row.seats_left !== 0 && !registrations.some(reg => reg.person_id === selectedChildId && reg.class?.id === row.id && ['scheduled', 'attended'].includes(reg.status))).map(row => row.id)])])}>Select all available January dates</button>}
       {/\bballet\b/i.test(group.title) && <p>20% off the second and each additional child in the same family and class date. Pay for the first child, then select the next child above.</p>}
       {group.title === 'Baby Music' && <p>30 minutes of guided music + 15 minutes of free play with instruments.</p>}
       <div className={styles.dateChoices}>{group.dates.map(row => {
@@ -177,7 +177,7 @@ export default function ClassDateBooking({ classes, registrations, selectedChild
       <h3>Your class dates</h3>
       {selectedSessions.length ? <ul>{selectedSessions.map(row => <li key={row.id}><span>{row.title}<small>{day(row.start_time)} · {time(row.start_time)} Eastern{classSessionTheme(row) ? ` · ${classSessionTheme(row)}` : ''}</small></span><strong>{money(currentQuote?.lines.find(line => line.class_id === row.id)?.amount_cents ?? row.price_cents)}</strong>{!locked && <button type="button" onClick={() => changeSelection(ids.filter(id => id !== row.id))} aria-label={`Remove ${row.title}, ${day(row.start_time)}`}>×</button>}</li>)}</ul> : <p>Select the dates you would like to attend.</p>}
       {locked ? <><p><strong>Checkout total: {money(checkout!.total_price_cents)}</strong></p>{checkout?.payment_url && checkout.status === 'open' && <a href={checkout.payment_url} className={styles.payButton}>Continue to secure payment</a>}<p>Your place is confirmed after payment. Complete this checkout or close it before choosing different dates.</p>{checkout?.status !== 'needs_review' && <div className={styles.cartActions}><button type="button" disabled={busy} onClick={() => { void request({ mode: 'finalize', checkout_id: checkout!.id }).then(applyCheckout).catch(reason => setError(reason.message)); }}>Check payment</button><button type="button" disabled={busy} onClick={() => void close()}>Close unpaid checkout & change dates</button></div>}</>
-        : <>{Boolean(currentQuote?.discount_cents) && <p>20% ballet sibling discount: −{money(currentQuote!.discount_cents)}</p>}<div className={styles.cartTotal}><span>{selectedSessions.length} date(s)</span><strong>Total {money(total)}</strong></div><button type="button" className={styles.payButton} disabled={busy || restoring || !selectedSessions.length} onClick={() => void start()}>{busy ? 'Preparing secure payment…' : restoring ? 'Checking pending payment…' : authenticated ? `Pay now to confirm your seat · ${money(total)}` : 'Sign in / create account to pay'}</button><button type="button" disabled={busy || restoring || !selectedSessions.length} onClick={() => void start(true)}>Pay at counter</button><p>Only completed payment confirms your place. If your plans change, no payment is required. You may pay at the studio before class, subject to availability; choosing pay on arrival does not reserve a seat.</p></>}
+        : <>{Boolean(currentQuote?.discount_cents) && <p>{currentQuote!.policy === 'january-theatre-sibling-v1' ? 'Additional sibling series discount' : '20% ballet sibling discount'}: −{money(currentQuote!.discount_cents)}</p>}<div className={styles.cartTotal}><span>{selectedSessions.length} date(s)</span><strong>Total {money(total)}</strong></div><button type="button" className={styles.payButton} disabled={busy || restoring || !selectedSessions.length} onClick={() => void start()}>{busy ? 'Preparing secure payment…' : restoring ? 'Checking pending payment…' : authenticated ? `Pay now to confirm your seat · ${money(total)}` : 'Sign in / create account to pay'}</button><button type="button" disabled={busy || restoring || !selectedSessions.length} onClick={() => void start(true)}>Pay at counter</button><p>Only completed payment confirms your place. You may pay at the studio before class, subject to availability; choosing pay at counter does not reserve a seat.</p></>}
       {notice && <p role="status" className={styles.confirmation}>{notice}</p>}
       {authenticated && (checkout?.status === 'completed' || registrations.some(reg => ['scheduled', 'attended'].includes(reg.status) && sessions.some(row => row.id === reg.class?.id && Date.parse(row.end_time) > Date.now()))) && <BookingWaiverNextStep key={checkout?.status === 'completed' ? checkout.id : 'existing'}
         returnTo="/landing/classschedule"
