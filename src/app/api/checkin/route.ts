@@ -13,7 +13,8 @@ export async function POST(req: Request) {
   const body = await req.json().catch(() => null);
   if (body?.person_ids !== undefined) {
     if (body.person_id !== undefined) return Response.json({ ok: false, error: 'Choose one check-in format.' }, { status: 400 });
-    return checkInFamily(context, body.person_ids, body.source);
+    if (body.payment_method !== undefined && body.payment_method !== 'cash') return Response.json({ ok: false, error: 'Invalid check-in payment method.' }, { status: 400 });
+    return checkInFamily(context, body.person_ids, body.source, { paymentMethod: body.payment_method });
   }
   if (!isUuid(String(body?.person_id ?? ''))) return Response.json({ ok: false, error: 'A valid person_id is required.' }, { status: 400 });
   const person = await context.admin.from('people').select('household_id').eq('id',body.person_id).maybeSingle();
