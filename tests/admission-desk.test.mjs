@@ -172,7 +172,7 @@ function uiHarness({ waiver = 'completed', failPerson = '', failRefresh = false,
     return Response.json(snapshot);
   };
   const logic = loadModule('src/lib/admission-pos-ui.ts');
-  const page = loadModule('src/app/staff/checkin/page.tsx', { react, 'next/link': 'a', '@/components/staff/FamilyStaffNotesQuickEdit': 'family-card-menu', '@/components/staff/AdmissionVisits': 'admission-visits', '@/components/staff/AdmissionStayStatistics': 'admission-statistics', '@/components/staff/AdmissionHelp': 'admission-help', '@/components/staff/AdmissionEmailInvoice': 'admission-email-invoice', '@/components/staff/StaffToolNav': 'nav', '@/components/staff/StaffDashboard': 'occupancy-controls', '@/components/staff/OpenPlayReservationsAdmin': 'reservations-admin', '@/lib/use-owner-dashboard-access': { useOperatorAccess: () => ({ role }) }, './checkin.module.css': { default: {} }, '@/lib/admission-stays': loadModule('src/lib/admission-stays.ts', { '@/lib/admission-pos-ui': logic }), '@/lib/admission-payment-status': loadModule('src/lib/admission-payment-status.ts'), '@/lib/admission-pos-ui': logic, '@/lib/admission-arrivals': loadSquareModules().load('src/lib/admission-arrivals.ts') }, {
+  const page = loadModule('src/app/staff/checkin/page.tsx', { react, 'next/link': 'a', '@/components/staff/FamilyWaiverLink': 'family-waiver-link', '@/components/staff/MembershipBadge': 'membership-badge', '@/components/staff/FamilyStaffNotes': 'family-staff-notes', '@/components/staff/FamilyStaffFlags': { default: 'family-flags', useFamilyStaffFlags: () => ({ flags: {}, error: '' }) }, '@/components/staff/FamilyStaffNotesQuickEdit': 'family-card-menu', '@/components/staff/AdmissionVisits': 'admission-visits', '@/components/staff/AdmissionStayStatistics': 'admission-statistics', '@/components/staff/AdmissionHelp': 'admission-help', '@/components/staff/AdmissionEmailInvoice': 'admission-email-invoice', '@/components/staff/StaffToolNav': 'nav', '@/components/staff/StaffDashboard': 'occupancy-controls', '@/components/staff/OpenPlayReservationsAdmin': 'reservations-admin', '@/lib/use-owner-dashboard-access': { useOperatorAccess: () => ({ role }) }, './checkin.module.css': { default: {} }, '@/lib/admission-stays': loadModule('src/lib/admission-stays.ts', { '@/lib/admission-pos-ui': logic }), '@/lib/admission-payment-status': loadModule('src/lib/admission-payment-status.ts'), '@/lib/admission-pos-ui': logic, '@/lib/admission-arrivals': loadSquareModules().load('src/lib/admission-arrivals.ts') }, {
     React, fetch, AbortController, Date: class extends Date { constructor(value) { super(value ?? '2026-11-11T15:00:00Z'); } static now() { return Date.parse('2026-11-11T15:00:00Z'); } },
     document: { visibilityState: 'visible', addEventListener(name, fn) { listeners[name] = fn; }, removeEventListener(name) { delete listeners[name]; } },
     navigator: { userAgent: 'iPad', standalone: homeScreen },
@@ -279,7 +279,7 @@ test('waiver blocks entry and partial check-in failure keeps successful records 
   await h.button('Check in 2').props.onClick(); await h.flush();
   assert.equal(h.visits().length, 1);
   assert.ok(h.text().includes('Birthday required'));
-  assert.equal(h.button('Pay $16.00').props.disabled, true);
+  assert.ok(!h.button('Continue to Square') || h.button('Continue to Square').props.disabled);
 });
 
 test('failed payment-status refresh and pending Square checkout disable further entry/payment', async () => {
@@ -356,7 +356,7 @@ test('check-in records visitors independently of Square handoff being enabled', 
   assert.equal(h.button('Check in 2').props.disabled, false);
   await h.button('Check in 2').props.onClick(); await h.flush();
   assert.equal(h.visits().length, 2);
-  assert.equal(h.button('Pay $16.00').props.disabled, true);
+  assert.equal(h.button('Continue to Square').props.disabled, true);
 });
 
 test('a waiver rejected by the server updates the local block and keeps feedback beside the check-in controls', async () => {
@@ -408,7 +408,8 @@ test('dismissing confirmation retains check-ins and the unpaid total; rapid Squa
   await other.button('Check in 2').props.onClick(); await other.flush();
   await other.button('Back to desk').props.onClick(); await other.flush();
   assert.equal(other.visits().length, 2);
-  assert.equal(other.button('Pay $16.00').props.disabled, false);
+  assert.ok(other.text().includes('$16.00 due'));
+  assert.equal(other.button('Pay $16.00'), undefined);
 });
 
 test('legacy calendar deep links open the separate Open Play page', async () => {
@@ -455,9 +456,8 @@ test('checked-out families keep the recorded balance and direct staff to verify 
   assert.ok(h.text().includes('Checked out'));
   assert.equal(familyCard().props['data-arrival-state'], 'checked-out');
   assert.equal(h.button('Check out family'), undefined);
-  assert.ok(h.text().includes('Unlinked admission: $16.00'));
   assert.ok(h.text().includes('Verify receipt · $16.00'));
-  assert.ok(h.text().includes('Find and connect the existing receipt before collecting again.'));
+  assert.ok(h.nodes().some(node => node.type === 'admission-help'));
   assert.equal(h.visits().find(visit => visit.person_id === 'child').payment_status, 'due');
   assert.equal(h.requests.filter(request => request.body?.checkin_ids && request.url === '/api/admin/admission/pos').length, 0);
   assert.equal(h.requests.filter(request => request.url === '/api/admin/admission/checkout').length, 1);
@@ -550,11 +550,13 @@ test('prepaid visitors display Paid and only an explicit checkout reveals record
   assert.ok(h.text().includes('2 hrs'));
 });
 
-test('iPad staff screen distinguishes the Safari-created Home Screen app from a browser tab', async () => {
-  const home = uiHarness({ homeScreen: true }); await home.flush();
-  assert.ok(home.text().includes('Staff screen: Home Screen app'));
-  const tab = uiHarness(); await tab.flush();
-  assert.ok(tab.text().includes('Staff screen: browser tab'));
+test('check-in desk omits standalone family payment controls in both iPad modes', async () => {
+  for (const homeScreen of [true, false]) {
+    const h = uiHarness({ homeScreen }); await h.flush();
+    assert.ok(!h.nodes().some(node => node.props?.['aria-label'] === 'Family payment'));
+    assert.ok(!h.text().includes('Choose an unpaid family'));
+    assert.ok(!h.text().includes('Staff screen:'));
+  }
 });
 
 test('today families sort by reservation time rather than surname, with walk-ins following reservations',async()=>{
@@ -695,7 +697,7 @@ test('check out without time sends an explicit choice, prevents repeat checkout,
   assert.ok(h.visits().every(visit => visit.checked_out === true && visit.checked_out_at === null));
   assert.ok(h.text().includes('Departure time unknown'));
   assert.ok(h.text().includes('Excluded from stay statistics'));
-  assert.ok(h.text().includes('Unlinked admission: $16.00'));
+  assert.ok(h.text().includes('Verify receipt · $16.00'));
   assert.equal(h.button('Check out family'), undefined);
   assert.equal(h.button('Check out without time'), undefined);
 });
@@ -735,7 +737,7 @@ test('unknown-time departed balances need receipt verification while paid depart
     const card = h.nodes().find(node => node.type === 'article' && node.props['data-family-id'] === family.id);
     assert.equal(card.props['data-arrival-state'], 'checked-out');
     assert.equal(h.text().includes('Verify receipt · $16.00'), status === 'due');
-    assert.equal(h.text().includes('Unlinked admission: $16.00'), status === 'due');
+    assert.ok(!h.text().includes('Unlinked admission:'));
     assert.equal(h.visits().find(visit => visit.person_id === 'child').payment_status, status);
     assert.equal(h.navigations.length, 0);
     if (status === 'paid') assert.ok(h.text().includes('Paid'));

@@ -60,7 +60,6 @@ export default function StaffCheckinPage() {
   const [connectingCustomer, setConnectingCustomer] = useState(false);
   const [confirmationMessage, setConfirmationMessage] = useState('');
   const confirmingPayment = useRef(false);
-  const [staffMode, setStaffMode] = useState<'home-screen' | 'browser' | null>(null);
   const checkoutBusy = useRef(false);
   const cashBusy = useRef(false);
   const [launchUrl, setLaunchUrl] = useState('');
@@ -82,12 +81,6 @@ export default function StaffCheckinPage() {
   const selected = groups.find(group => group.id === activeFamily);
   const pendingSale=pendingSales.find(sale=>sale.checkin_ids.some(id=>visits.some(visit=>visit.id===id && visit.household_id===activeFamily)));
   const paymentUnverified = visits.some(visit=>visit.household_id===activeFamily && ['pending','review'].includes(visit.payment_status));
-
-  useEffect(() => {
-    if (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) {
-      setStaffMode((navigator as Navigator & { standalone?: boolean }).standalone || window.matchMedia?.('(display-mode: standalone)').matches ? 'home-screen' : 'browser');
-    }
-  }, []);
 
   async function refreshPayments(background = false) {
     const request = ++paymentRequest.current;
@@ -461,7 +454,6 @@ export default function StaffCheckinPage() {
     : !paymentsReady ? 'Admission status could not be loaded. Refresh payment status before checking in.'
     : !peopleIds.length ? 'Select the children and adults who are visiting.' : '';
   const familyVisits = visits.filter(visit => visit.household_id === activeFamily);
-  const departedPayment = !!selected && familyVisits.length > 0 && familyVisits.every(admissionCheckedOut);
   const notCheckedIn = family?.people.filter(person => !familyVisits.some(visit => visit.person_id === person.id)) ?? [];
 
   function selectDeskDate(date: string) {
@@ -560,9 +552,21 @@ export default function StaffCheckinPage() {
     </section>
     <section style={panel} aria-live="polite"><strong>{message}</strong>
       {needsVerification && <p><button style={button} disabled={busy} onClick={() => void verifyReturn()}>Retry payment verification</button></p>}
+      {isToday && <>
+      {paymentUnverified && <p role="status">Square payment needs verification. Do not collect again; refresh payment status or check its receipt.</p>}
+      {pendingSale?.cash && <p><button type="button" style={button} disabled={busy || loading || !isToday} onClick={() => void recordCash()}>Retry cash recording</button></p>}
+      {pendingSale?.invoice && <p role="status">An email invoice is already open for this admission. Use the invoice status below; do not collect a second payment.</p>}
+      {pendingSale && !pendingSale.cash && !pendingSale.invoice && <aside style={{ marginTop: 20, padding: 16, background: '#fff1d8', borderRadius: 12 }}><h3>Square checkout needs review</h3><p>If Square was cancelled, did not open, or did not return a receipt, check Transactions on this iPad first. Wait at least one minute after the launch. Never reset while a payment is pending or saved offline.</p><label><input type="checkbox" checked={recoveryConfirmed} disabled={busy} onChange={event => setRecoveryConfirmed(event.target.checked)} /> I checked Square: this checkout is closed, with no completed, pending or offline payment.</label><p><button disabled={busy || !recoveryConfirmed} onClick={() => void recoverPayment()}>Reconcile Square and reset unpaid checkout</button></p><p>The server checks Square too. If it finds a completed matching payment, it records payment instead of starting another charge.</p></aside>}
+      {launchUrl && <p><a href={launchUrl} style={{ fontWeight: 700 }}>Open Square{selected ? ` — ${money(selected.total)}` : ''}</a>. Use the same payment; do not start a separate sale.</p>}
+      {(pendingSale || launchUrl || needsVerification || paymentUnverified || !paymentsReady) && <p><button disabled={busy || checkingIn} onClick={() => void resumePayments()}>Refresh payment status</button></p>}
+      </>}
     </section>
     {family && <section ref={visitingFamily} style={{ ...panel, scrollMarginTop: 120 }} aria-label="Visiting family members">
       <h2>{family.name || 'Selected family'}</h2>
+      {isToday && <>
+        <p><button type="button" disabled={busy || checkingIn || loading || !!checkingOut} onClick={() => void confirmPayment()}>{busy ? 'Checking payment…' : 'Payment confirmed'}</button></p>
+        {confirmationMessage && <p role="status" aria-live="polite">{confirmationMessage}</p>}
+      </>}
       <FamilyStaffNotes key={family.id} familyId={family.id} onSaved={() => setDeskRefresh(value => value + 1)} />
       <p><Link href={`/staff/families/${family.id}`}>Open family details / edit people</Link> · <Link href="/waiver" target="_blank">Family waiver</Link></p>
       <p><button disabled={locked || connectingCustomer} onClick={() => void connectSquareCustomer()}>{connectingCustomer ? 'Connecting Square customer…' : 'Connect Square customer for purchases'}</button></p>
@@ -590,32 +594,6 @@ export default function StaffCheckinPage() {
       {checkinBlockReason && <p id="checkin-block-reason" style={{ color: waiverBlocked ? '#8a4b0f' : '#655876', fontWeight: 600 }}>{checkinBlockReason}</p>}
       <p><button type="button" style={{ ...button, ...(checkinDisabled ? { background: '#e4dfeb', color: '#62586d', cursor: 'not-allowed' } : {}) }} disabled={checkinDisabled} aria-describedby={checkinBlockReason ? 'checkin-block-reason' : undefined} onClick={() => void checkInFamily()}>{checkingIn ? 'Recording visits…' : waiverBlocked ? 'Waiver required before check-in' : `Check in ${peopleIds.length || ''} selected visitors`}</button></p>
       <p role="status" aria-live="polite">{message}</p>
-    </section>}
-    {isToday && <section style={panel} aria-label="Family payment">
-      <h2>Family payment</h2>
-      {staffMode && <p>Staff screen: <strong>{staffMode === 'home-screen' ? 'Home Screen app' : 'browser tab'}</strong>.{staffMode === 'home-screen' && ' Square returns to Safari. Reopen this icon to refresh, or start from a Safari tab for return to the same browser.'}</p>}
-      {!enabled && !loading && <p>Square handoff is currently closed. Collect admission at the counter in the Square app.</p>}
-      <label>Unpaid family <select value={selected ? activeFamily : ''} disabled={locked} onChange={event => { if (event.target.value) void openFamily(event.target.value); }} style={{ padding: 12, maxWidth: '100%' }}>
-        <option value="">Choose an unpaid family</option>
-        {groups.map(group => <option key={group.id} value={group.id}>{group.name} — {money(group.total)}</option>)}
-      </select></label>
-      {selected ? <><ul>{selected.visits.map(visit => <li key={visit.id}>{visit.name} — {money(visit.price_cents)}</li>)}</ul>
-        <p style={{ fontSize: 28 }}><strong>{departedPayment ? 'Unlinked admission' : 'Total due'}: {money(selected.total)}</strong></p>
-        {departedPayment ? <p role="status">This family has checked out. A payment made directly in Square may still need to be connected. <a href="#admission-help">Find and connect the existing receipt before collecting again.</a></p> : <p>Check in everyone visiting before payment. Membership, prepaid admission, and included adults are already applied.</p>}
-        <p>For a gift card, choose Gift Card in Square and scan the customer’s code or enter the card number. If needed, split the payment with a credit/debit card and finish the full total in Square.</p>
-        {!!peopleIds.length && <p>Check in the selected visitors first to include them in this payment.</p>}
-        <button style={{...button,marginRight:12}} disabled={!enabled || entriesLocked || !!peopleIds.length} onClick={() => void takePayment()}>{busy ? 'Checking with Square…' : `Pay ${money(selected.total)} in Square`}</button>
-        <button type="button" style={button} disabled={!enabled || entriesLocked || !!peopleIds.length} onClick={() => void recordCash()}>Paid by cash</button>
-        <p><a href="#admission-help">Already paid directly in Square? Connect the receipt below.</a></p>
-      </> : !loading && <p>{paymentUnverified ? 'Square payment needs verification. Do not collect again; refresh payment status or check its receipt.' : familyVisits.length ? 'No admission payment due for this family. Paid visits, members and prepaid visitors are already accounted for.' : 'Check in a family to see their total here.'}</p>}
-      {pendingSale?.cash && <p><button type="button" style={button} disabled={busy || loading || !isToday} onClick={() => void recordCash()}>Retry cash recording</button></p>}
-      {pendingSale?.invoice && <p role="status">An email invoice is already open for this admission. Use the invoice status below; do not collect a second payment.</p>}
-      {pendingSale && !pendingSale.cash && !pendingSale.invoice && <aside style={{ marginTop: 20, padding: 16, background: '#fff1d8', borderRadius: 12 }}><h3>Square checkout needs review</h3><p>If Square was cancelled, did not open, or did not return a receipt, check Transactions on this iPad first. Wait at least one minute after the launch. Never reset while a payment is pending or saved offline.</p><label><input type="checkbox" checked={recoveryConfirmed} disabled={busy} onChange={event => setRecoveryConfirmed(event.target.checked)} /> I checked Square: this checkout is closed, with no completed, pending or offline payment.</label><p><button disabled={busy || !recoveryConfirmed} onClick={() => void recoverPayment()}>Reconcile Square and reset unpaid checkout</button></p><p>The server checks Square too. If it finds a completed matching payment, it records payment instead of starting another charge.</p></aside>}
-      {launchUrl && <p><a href={launchUrl} style={{ fontWeight: 700 }}>Open Square{selected ? ` — ${money(selected.total)}` : ''}</a>. Use the same payment; do not start a separate sale.</p>}
-      {!!activeFamily && <p><button type="button" style={button} disabled={busy || checkingIn || loading || !!checkingOut} onClick={() => void confirmPayment()}>{busy ? 'Checking payment…' : 'Payment confirmed'}</button></p>}
-      <p>Confirm after payment in Square. We check the saved receipt and connect matching family records.</p>
-      {confirmationMessage && <p role="status" aria-live="polite">{confirmationMessage}</p>}
-      <p><button disabled={busy || checkingIn} onClick={() => void resumePayments()}>Refresh payment status</button></p>
     </section>}
     {family && <AdmissionEmailInvoice familyId={family.id} date={deskDate} disabled={busy || loading || checkingIn || !!checkingOut || !!completion} onUpdated={() => { void refreshPayments(); setDeskRefresh(value => value + 1); }} />}
     <AdmissionHelp family={family} date={deskDate} disabled={busy || loading || checkingIn || !!checkingOut || !!completion} onOpenFamily={id => { void openFamily(id); }} onUpdated={() => {
