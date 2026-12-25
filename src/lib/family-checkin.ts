@@ -12,7 +12,7 @@ type Entry = { person_id: string; ok?: boolean; code?: string; error?: string; c
 /** One authenticated request and one payment/price review per family. Each
  * person still commits through the existing waiver, capacity and duplicate RPC.
  */
-export async function checkInFamily(context: Context, ids: unknown, source: unknown, { paymentMethod }: { paymentMethod?: 'cash' } = {}) {
+export async function checkInFamily(context: Context, ids: unknown, source: unknown) {
   if (!Array.isArray(ids) || !ids.length || ids.length > 30 || new Set(ids).size !== ids.length
     || ids.some(id => typeof id !== 'string' || !isUuid(id))) {
     return Response.json({ ok: false, error: 'Choose up to 30 distinct visitors from one family.' }, { status: 400 });
@@ -67,7 +67,7 @@ export async function checkInFamily(context: Context, ids: unknown, source: unkn
     } catch { return Response.json({ ok: false, results, error: 'Check-in saved. Refresh admission status before collecting payment.' }, { status: 503 }); }
   }
   let giftCardPayment;
-  if (!failure && successful.length && paymentMethod !== 'cash') {
+  if (!failure && successful.length) {
     giftCardPayment = await autoPayAfterCheckin(context.admin, families[0], context.user.id);
     if (giftCardPayment.status === 'paid') for (const entry of successful) {
       if (entry.payment_status === 'due' && (entry.price_cents ?? 0) > 0) entry.payment_status = 'paid';

@@ -11,8 +11,8 @@ const money = (value: number) => `$${(value / 100).toFixed(2)}`;
 const name = (person: Person) => [person.first_name, person.last_name].filter(Boolean).join(' ');
 const time = (value: string) => new Date(value).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-export default function AdmissionHelp({ family, date, disabled, onUpdated, onOpenFamily, endpoint = '/api/admin/admission/help' }: {
-  family: Family | null; date: string; disabled: boolean; onUpdated: () => void; onOpenFamily: (id: string) => void; endpoint?: string;
+export default function AdmissionHelp({ family, date, disabled, onUpdated, onOpenFamily, onCashPayment, cashDisabled = true, cashBusy = false, endpoint = '/api/admin/admission/help' }: {
+  family: Family | null; date: string; disabled: boolean; onUpdated: () => void; onOpenFamily: (id: string) => void; endpoint?: string; onCashPayment?: () => Promise<void>; cashDisabled?: boolean; cashBusy?: boolean;
 }) {
   const [tab, setTab] = useState<'payment' | 'waiver' | 'other'>('payment');
   const [query, setQuery] = useState('');
@@ -113,7 +113,7 @@ export default function AdmissionHelp({ family, date, disabled, onUpdated, onOpe
     {family ? <>
       <p><strong>{family.name || 'Selected family'}</strong> · Visit date {date} (Eastern)</p>
       <div className={styles.tabs} role="group" aria-label="Admission help type">
-        {(['payment', 'waiver', 'other'] as const).map(value => <button key={value} type="button" aria-pressed={tab === value} disabled={locked} onClick={() => {
+        {(['payment', 'cash', 'waiver', 'other'] as const).map(value => value === 'cash' ? onCashPayment && <button key={value} type="button" disabled={locked || cashDisabled} onClick={() => void onCashPayment()}>{cashBusy ? 'Recording cash payment…' : 'Paid with cash'}</button> : <button key={value} type="button" aria-pressed={tab === value} disabled={locked} onClick={() => {
           setTab(value); setQuery(''); setConfirmed(false); setMessage(''); caseRequest.current = null;
         }}>{value === 'payment' ? 'Already paid in Square' : value === 'waiver' ? 'Find signed waiver' : 'Other issue'}</button>)}
       </div>
