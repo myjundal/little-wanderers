@@ -11,10 +11,11 @@ const money = (value: number) => `$${(value / 100).toFixed(2)}`;
 const name = (person: Person) => [person.first_name, person.last_name].filter(Boolean).join(' ');
 const time = (value: string) => new Date(value).toLocaleString('en-US', { timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-export default function AdmissionHelp({ family, date, disabled, onUpdated, onOpenFamily, onCashPayment, cashDisabled = true, cashBusy = false, endpoint = '/api/admin/admission/help' }: {
-  family: Family | null; date: string; disabled: boolean; onUpdated: () => void; onOpenFamily: (id: string) => void; endpoint?: string; onCashPayment?: () => Promise<void>; cashDisabled?: boolean; cashBusy?: boolean;
+export default function AdmissionHelp({ family, date, disabled, onUpdated, onOpenFamily, onCashPayment, cashDisabled = true, cashBusy = false, cashReviewRequired = false, cashDisabledReason = '', endpoint = '/api/admin/admission/help' }: {
+  family: Family | null; date: string; disabled: boolean; onUpdated: () => void; onOpenFamily: (id: string) => void; endpoint?: string; onCashPayment?: (confirmCardClosed?: boolean) => Promise<void>; cashDisabled?: boolean; cashBusy?: boolean; cashReviewRequired?: boolean; cashDisabledReason?: string;
 }) {
-  const [tab, setTab] = useState<'payment' | 'waiver' | 'other'>('payment');
+  const [tab, setTab] = useState<'payment' | 'cash' | 'waiver' | 'other'>('payment');
+  const [cashConfirmed, setCashConfirmed] = useState(false);
   const [query, setQuery] = useState('');
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [receiptId, setReceiptId] = useState('');
@@ -45,7 +46,7 @@ export default function AdmissionHelp({ family, date, disabled, onUpdated, onOpe
   }
   useEffect(() => { void refreshCases(); }, [endpoint]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    generation.current++; setQuery(''); setReceipts([]); setReceiptId(''); setWaivers([]); setWaiverId('');
+    generation.current++; setCashConfirmed(false); setTab('payment'); setQuery(''); setReceipts([]); setReceiptId(''); setWaivers([]); setWaiverId('');
     setMapping({}); setConfirmed(false); setReason(''); setCaseNote(''); setMessage(''); caseRequest.current = null;
   }, [family?.id, date]);
 
@@ -113,11 +114,19 @@ export default function AdmissionHelp({ family, date, disabled, onUpdated, onOpe
     {family ? <>
       <p><strong>{family.name || 'Selected family'}</strong> · Visit date {date} (Eastern)</p>
       <div className={styles.tabs} role="group" aria-label="Admission help type">
-        {(['payment', 'cash', 'waiver', 'other'] as const).map(value => value === 'cash' ? onCashPayment && <button key={value} type="button" disabled={locked || cashDisabled} onClick={() => void onCashPayment()}>{cashBusy ? 'Recording cash payment…' : 'Paid with cash'}</button> : <button key={value} type="button" aria-pressed={tab === value} disabled={locked} onClick={() => {
+        {(['payment', 'cash', 'waiver', 'other'] as const).map(value => value === 'cash' ? onCashPayment && <button key={value} type="button" disabled={locked || cashDisabled} onClick={() => { if (cashReviewRequired) { setTab('cash'); setCashConfirmed(false); } else void onCashPayment(); }}>{cashBusy ? 'Recording cash payment…' : 'Paid with cash'}</button> : <button key={value} type="button" aria-pressed={tab === value} disabled={locked} onClick={() => {
           setTab(value); setQuery(''); setConfirmed(false); setMessage(''); caseRequest.current = null;
         }}>{value === 'payment' ? 'Already paid in Square' : value === 'waiver' ? 'Find signed waiver' : 'Other issue'}</button>)}
       </div>
-      {tab !== 'other' && <>
+      {onCashPayment && cashDisabled && cashDisabledReason && <p role="status">{cashDisabledReason}</p>}
+      {tab === 'cash' && onCashPayment && <div className={styles.review}>
+        <h3>Finish the unfinished Square checkout</h3>
+        <p>A card checkout was opened for this family and has not been completed. Close it in Square and check Transactions before recording cash.</p>
+        <label className={styles.confirm}><input type="checkbox" checked={cashConfirmed} disabled={locked} onChange={event => setCashConfirmed(event.target.checked)} /><span>I received cash and checked Square: the card checkout is closed, with no completed, pending or offline payment.</span></label>
+        <button type="button" disabled={locked || cashDisabled || !cashConfirmed} onClick={() => void onCashPayment(true)}>Verify Square and record cash</button>
+        <p>If Square already has a completed payment, it will be linked instead of adding a cash payment.</p>
+      </div>}
+      {tab !== 'other' && tab !== 'cash' && <>
         <p>{tab === 'payment' ? 'Check Transactions in Square first. Enter its receipt number, receipt link or card last four digits. This only connects an existing completed payment.' : 'Ask the guardian for the name, email or phone used when signing. Keep the guardian present while comparing the children.'}</p>
         <label className={styles.field}>{tab === 'payment' ? 'Square receipt / card last four' : 'Guardian name, email or phone'}
           <input value={query} maxLength={200} disabled={locked} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && query.trim().length >= 3) void search(); }} />
