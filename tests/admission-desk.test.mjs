@@ -768,55 +768,51 @@ test('family help appears before the email invoice', async () => {
   assert.ok(nodes.findIndex(node => node.type === 'admission-help') < nodes.findIndex(node => node.type === 'admission-email-invoice'));
 });
 
-test('Paid with cash checks in selected visitors and records the fresh family balance once', async () => {
-  const h = uiHarness(); await choose(h);
+const existingCashVisit = { id: 'visit-child', person_id: 'child', household_id: family.id, household_name: family.name,
+  name: 'Sam', checked_in_at: '2026-11-11T14:40:00Z', price_cents: 1600, payment_status: 'due' };
+const helpProps = h => h.nodes().find(node => node.type === 'admission-help').props;
+
+test('family help cash action pays existing check-ins without checking in any selected visitors', async () => {
+  const h = uiHarness({ initialVisits: [{ ...existingCashVisit }] });
+  await h.flush(); await h.button('Open family / payment').props.onClick(); await h.flush();
   h.button('Select everyone remaining').props.onClick(); await h.flush();
-  assert.equal(h.button('Paid with cash').props.disabled, false);
-  const action = h.button('Paid with cash').props.onClick;
-  await Promise.all([action(), action()]); await h.flush();
-  assert.deepEqual(h.requests.find(request => request.url === '/api/checkin').body, { person_ids: ['child', 'parent'], source: 'staff_manual', payment_method: 'cash' });
+  assert.equal(helpProps(h).cashDisabled, false);
+  await Promise.all([helpProps(h).onCashPayment(), helpProps(h).onCashPayment()]); await h.flush();
   const cash = h.requests.filter(request => request.body?.mode === 'cash');
   assert.equal(cash.length, 1);
   assert.deepEqual(cash[0].body, { mode: 'cash', checkin_ids: ['visit-child'], confirm_cash_received: true });
-  assert.equal(h.visits().length, 2);
-  assert.equal(h.visits().find(visit => visit.person_id === 'child').payment_status, 'paid');
-  assert.ok(h.text().includes('Paid with cash'));
+  assert.equal(h.requests.filter(request => request.url === '/api/checkin').length, 0);
+  assert.equal(h.visits().length, 1);
+  assert.equal(h.visits()[0].checked_in_at, existingCashVisit.checked_in_at);
+  assert.equal(h.visits()[0].payment_status, 'paid');
   assert.equal(h.navigations.length, 0);
-  assert.ok(!h.nodes().some(node => node.type === 'dialog'));
-  assert.equal(h.button('Paid with cash').props.disabled, true);
+  assert.equal(helpProps(h).cashDisabled, true);
 });
 
-test('cash recording failure preserves check-ins and retry does not create another visit', async () => {
-  const h = uiHarness({ cashFailures: 1 }); await choose(h);
-  h.button('Select everyone remaining').props.onClick(); await h.flush();
-  await h.button('Paid with cash').props.onClick(); await h.flush();
-  assert.equal(h.visits().length, 2);
-  assert.equal(h.visits().find(visit => visit.person_id === 'child').payment_status, 'due');
+test('cash receipt retry preserves the original check-in and creates no new visitors', async () => {
+  const h = uiHarness({ cashFailures: 1, initialVisits: [{ ...existingCashVisit }] });
+  await h.flush(); await h.button('Open family / payment').props.onClick(); await h.flush();
+  await helpProps(h).onCashPayment(); await h.flush();
+  assert.equal(h.visits()[0].payment_status, 'due');
   assert.ok(h.text().includes('Cash receipt could not be confirmed'));
-  await h.button('Paid with cash').props.onClick(); await h.flush();
-  assert.equal(h.requests.filter(request => request.url === '/api/checkin').length, 1);
-  assert.equal(h.visits().find(visit => visit.person_id === 'child').payment_status, 'paid');
+  await helpProps(h).onCashPayment(); await h.flush();
+  assert.equal(h.requests.filter(request => request.url === '/api/checkin').length, 0);
+  assert.equal(h.visits().length, 1);
+  assert.equal(h.visits()[0].checked_in_at, existingCashVisit.checked_in_at);
+  assert.equal(h.visits()[0].payment_status, 'paid');
 });
 
-test('cash action respects waiver blocks, partial entry failures and included admissions', async () => {
-  const blocked = uiHarness({ waiver: 'required' }); await choose(blocked);
-  blocked.button('Select everyone remaining').props.onClick(); await blocked.flush();
-  assert.equal(blocked.button('Paid with cash').props.disabled, true);
-  await blocked.button('Paid with cash').props.onClick(); await blocked.flush();
-  assert.ok(!blocked.requests.some(request => request.url === '/api/checkin' || request.body?.mode === 'cash'));
-  const partial = uiHarness({ failPerson: 'parent' }); await choose(partial);
-  partial.button('Select everyone remaining').props.onClick(); await partial.flush();
-  await partial.button('Paid with cash').props.onClick(); await partial.flush();
-  assert.equal(partial.visits().length, 1);
-  assert.ok(!partial.requests.some(request => request.body?.mode === 'cash'));
-  const covered = uiHarness({ covered: true }); await choose(covered);
-  covered.button('Select everyone remaining').props.onClick(); await covered.flush();
-  await covered.button('Paid with cash').props.onClick(); await covered.flush();
-  assert.equal(covered.visits().length, 2);
-  assert.ok(!covered.requests.some(request => request.body?.mode === 'cash'));
-  assert.ok(covered.text().includes('No admission payment is due'));
+test('cash action requires an existing unpaid visit and does not check in a waiting family', async () => {
+  const h = uiHarness(); await choose(h);
+  h.button('Select everyone remaining').props.onClick(); await h.flush();
+  assert.equal(helpProps(h).cashDisabled, true);
+  await helpProps(h).onCashPayment(); await h.flush();
+  assert.equal(h.visits().length, 0);
+  assert.ok(!h.requests.some(request => request.url === '/api/checkin' || request.body?.mode === 'cash'));
+  const paid = uiHarness({ initialVisits: [{ ...existingCashVisit, payment_status: 'paid' }] });
+  await paid.flush(); await paid.button('Open family / payment').props.onClick(); await paid.flush();
+  assert.equal(helpProps(paid).cashDisabled, true);
 });
-
 
 test('an interrupted cash receipt can retry even while the existing visits show pending payment', async () => {
   const h = uiHarness({ pendingCash: true, initialVisits: [{ id: 'visit-child', person_id: 'child', household_id: family.id,
