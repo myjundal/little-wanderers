@@ -20,7 +20,7 @@ function harness({ missing = false, mixed = false, failAt = -1, duplicateAt = -1
     return {data:index===failAt?{ok:false,code:'waiver_required',error:'Waiver required'}:index===duplicateAt?{ok:false,code:'already_checked_in'}:{ok:true,checkin_id:'visit-'+index},error:null};
   } };
   const mod=loadSquareModules({mocks:{
-    '@/lib/family-gift-card':{autoPayAfterCheckin:async()=>({status:'not_configured'})},
+    '@/lib/family-gift-card':{autoPayAfterCheckin:async()=>{calls.push(['gift-card']);return {status:'not_configured'};}},
     '@/lib/open-play-reservations':{isUuid:value=>ids.includes(value)},
     '@/lib/square-client':{squareEnvironment:()=> 'production'},
     '@/lib/soft-opening-payments':{reconcileOpenPlayPayments:async(_db,family,options)=>{calls.push(['payment',family,options]);if(paymentFailure)throw Error('Pending review');}},
@@ -30,7 +30,7 @@ function harness({ missing = false, mixed = false, failAt = -1, duplicateAt = -1
       return {householdId:'family',visits,priced:visits.map(row=>({...row,price_cents:infant||member?0:1600,payment_status:infant||member?'covered':'due',infant_sibling_free:infant,founding_membership_applied:member}))};
     }},
   }}).load('src/lib/family-checkin.ts');
-  return {calls,corrections,run:(selected=ids)=>mod.checkInFamily({admin,user:{id:'authenticated-staff'},role:'staff'},selected,'staff_manual')};
+  return {calls,corrections,run:(selected=ids,options)=>mod.checkInFamily({admin,user:{id:'authenticated-staff'},role:'staff'},selected,'staff_manual',options)};
 }
 test('three visitors share one family lookup, one online-payment check and one pricing review',async()=>{
   const h=harness();const response=await h.run();const result=await response.json();
@@ -76,11 +76,27 @@ test('batch route authenticates once and cannot accept forged amounts or a mixed
   let authenticated=0,received;
   const mod=loadSquareModules({mocks:{
     '@/lib/authz':{requireStaffContext:async()=>{authenticated++;return {ok:true,user:{id:'staff'},role:'staff',admin:{}};}},
-    '@/lib/family-checkin':{checkInFamily:async(context,selected,source)=>{received={context,selected:Array.from(selected),source};return Response.json({ok:true});}},
+    '@/lib/family-checkin':{checkInFamily:async(context,selected,source,options)=>{received={context,selected:Array.from(selected),source,options};return Response.json({ok:true});}},
   }}).load('src/app/api/checkin/route.ts');
   assert.equal((await mod.POST({json:async()=>({person_ids:ids,source:'staff_manual',price_cents:0,p_staff_role:'owner'})})).status,200);
   assert.equal(authenticated,1);assert.equal(received.context.role,'staff');assert.deepEqual(received.selected,ids);
+  assert.equal((await mod.POST({json:async()=>({person_ids:ids,source:'staff_manual',payment_method:'cash'})})).status,200);
+  assert.equal(received.options.paymentMethod,'cash');
+  assert.equal((await mod.POST({json:async()=>({person_ids:ids,payment_method:'forged'})})).status,400);
   assert.equal((await mod.POST({json:async()=>({person_ids:ids,person_id:ids[0]})})).status,400);
   const denied=loadSquareModules({mocks:{'@/lib/authz':{requireStaffContext:async()=>({ok:false,response:Response.json({ok:false},{status:403})})}}}).load('src/app/api/checkin/route.ts');
   assert.equal((await denied.POST({json:async()=>({person_ids:ids})})).status,403);
+});
+
+
+test('explicit cash check-in preserves pricing and waiver checks while skipping gift-card autopay', async () => {
+  const cash = harness();
+  const result = await (await cash.run(ids, { paymentMethod: 'cash' })).json();
+  assert.equal(result.ok, true);
+  assert.equal(result.results.length, 3);
+  assert.ok(cash.calls.some(call => call[0] === 'pricing'));
+  assert.ok(!cash.calls.some(call => call[0] === 'gift-card'));
+  assert.ok(result.results.every(entry => entry.payment_status === 'due'));
+  const standard = harness(); await standard.run();
+  assert.equal(standard.calls.filter(call => call[0] === 'gift-card').length, 1);
 });

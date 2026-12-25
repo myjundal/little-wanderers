@@ -122,7 +122,7 @@ test('search and direct family lookup include confirmed alternate-profile bookin
   assert.equal((await apiHarness({ reservationRows: Array.from({ length: 501 }, () => booking) }).get('?q=Family')).status, 503);
 });
 
-function uiHarness({ waiver = 'completed', failPerson = '', failRefresh = false, pending = false, squareEnabled = true, checkinCode = '', covered = false, initialSearch = '', role = 'owner', verifyFailure = false, deskItems, failCheckout = false, syncStatus = 'pending', holdDesk = false, prepaid = false, homeScreen = false, initialVisits = [], confirmationResult = { status: 'confirmed', family_link: 'linked', household_id: family.id } } = {}) {
+function uiHarness({ waiver = 'completed', failPerson = '', failRefresh = false, pending = false, pendingCash = false, squareEnabled = true, checkinCode = '', covered = false, initialSearch = '', role = 'owner', verifyFailure = false, deskItems, failCheckout = false, syncStatus = 'pending', holdDesk = false, prepaid = false, homeScreen = false, initialVisits = [], cashFailures = 0, confirmationResult = { status: 'confirmed', family_link: 'linked', household_id: family.id } } = {}) {
   const hooks = [], effects = [], requests = [], navigations = [], listeners = {};
   let cursor = 0, tree, visits = initialVisits, timers = [], refreshes = 0, saleOpen = false, holdRead = false, holdSync = false;
   const storage = new Map(), intervals = [], heldReads = [];
@@ -158,6 +158,12 @@ function uiHarness({ waiver = 'completed', failPerson = '', failRefresh = false,
       }
       return Response.json({ ok: true, results });
     }
+    if (body?.mode === 'cash') {
+      if (cashFailures-- > 0) return Response.json({ ok: false, error: 'Cash receipt could not be confirmed. Refresh before retrying.' }, { status: 409 });
+      visits = visits.map(visit => body.checkin_ids.includes(visit.id) ? { ...visit, payment_status: 'paid', payment_method: 'cash' } : visit);
+      saleOpen = false; pendingCash = false; pending = false;
+      return Response.json({ ok: true, status: 'paid', payment_method: 'cash' });
+    }
     if (body?.mode === 'verify') return Response.json({ ok: !verifyFailure, error: verifyFailure ? 'Receipt pending' : undefined }, { status: verifyFailure ? 409 : 200 });
     if (body?.mode === 'sync') {
       if (holdSync) { holdSync = false; await new Promise(resolve => heldReads.push(resolve)); }
@@ -167,7 +173,7 @@ function uiHarness({ waiver = 'completed', failPerson = '', failRefresh = false,
     if (body) { saleOpen = true; return Response.json({ ok: true, id: 'sale', url: 'square-commerce-v1://payment/create?fixture' }); }
     refreshes++;
     if (failRefresh && refreshes > 2) return Response.json({ ok: false, error: 'Connection lost' }, { status: 503 });
-    const snapshot = JSON.parse(JSON.stringify({ ok: true, visits, enabled: squareEnabled, pending_sales: (pending || saleOpen) && visits.some(visit => visit.payment_status === 'due') ? [{ id: 'sale', checkin_ids: visits.map(visit => visit.id), launched_at: new Date().toISOString() }] : [] }));
+    const snapshot = JSON.parse(JSON.stringify({ ok: true, visits, enabled: squareEnabled, pending_sales: (pending || saleOpen || pendingCash) && visits.some(visit => ['due', 'pending', 'review'].includes(visit.payment_status)) ? [{ id: 'sale', cash: pendingCash, checkin_ids: visits.map(visit => visit.id), launched_at: new Date().toISOString() }] : [] }));
     if (holdRead) { holdRead = false; await new Promise(resolve => heldReads.push(resolve)); }
     return Response.json(snapshot);
   };
@@ -753,4 +759,71 @@ test('opening a family refreshes payments while the family lookup is still in fl
   assert.equal(h.requests.filter(r=>r.url==='/api/admin/admission/pos'&&!r.body).length,before+1);
   h.releaseReads();await h.flush();
   assert.ok(h.button('Select everyone remaining'));
+});
+
+
+test('family help appears before the email invoice', async () => {
+  const h = uiHarness(); await choose(h);
+  const nodes = h.nodes();
+  assert.ok(nodes.findIndex(node => node.type === 'admission-help') < nodes.findIndex(node => node.type === 'admission-email-invoice'));
+});
+
+test('Paid with cash checks in selected visitors and records the fresh family balance once', async () => {
+  const h = uiHarness(); await choose(h);
+  h.button('Select everyone remaining').props.onClick(); await h.flush();
+  assert.equal(h.button('Paid with cash').props.disabled, false);
+  const action = h.button('Paid with cash').props.onClick;
+  await Promise.all([action(), action()]); await h.flush();
+  assert.deepEqual(h.requests.find(request => request.url === '/api/checkin').body, { person_ids: ['child', 'parent'], source: 'staff_manual', payment_method: 'cash' });
+  const cash = h.requests.filter(request => request.body?.mode === 'cash');
+  assert.equal(cash.length, 1);
+  assert.deepEqual(cash[0].body, { mode: 'cash', checkin_ids: ['visit-child'], confirm_cash_received: true });
+  assert.equal(h.visits().length, 2);
+  assert.equal(h.visits().find(visit => visit.person_id === 'child').payment_status, 'paid');
+  assert.ok(h.text().includes('Paid with cash'));
+  assert.equal(h.navigations.length, 0);
+  assert.ok(!h.nodes().some(node => node.type === 'dialog'));
+  assert.equal(h.button('Paid with cash').props.disabled, true);
+});
+
+test('cash recording failure preserves check-ins and retry does not create another visit', async () => {
+  const h = uiHarness({ cashFailures: 1 }); await choose(h);
+  h.button('Select everyone remaining').props.onClick(); await h.flush();
+  await h.button('Paid with cash').props.onClick(); await h.flush();
+  assert.equal(h.visits().length, 2);
+  assert.equal(h.visits().find(visit => visit.person_id === 'child').payment_status, 'due');
+  assert.ok(h.text().includes('Cash receipt could not be confirmed'));
+  await h.button('Paid with cash').props.onClick(); await h.flush();
+  assert.equal(h.requests.filter(request => request.url === '/api/checkin').length, 1);
+  assert.equal(h.visits().find(visit => visit.person_id === 'child').payment_status, 'paid');
+});
+
+test('cash action respects waiver blocks, partial entry failures and included admissions', async () => {
+  const blocked = uiHarness({ waiver: 'required' }); await choose(blocked);
+  blocked.button('Select everyone remaining').props.onClick(); await blocked.flush();
+  assert.equal(blocked.button('Paid with cash').props.disabled, true);
+  await blocked.button('Paid with cash').props.onClick(); await blocked.flush();
+  assert.ok(!blocked.requests.some(request => request.url === '/api/checkin' || request.body?.mode === 'cash'));
+  const partial = uiHarness({ failPerson: 'parent' }); await choose(partial);
+  partial.button('Select everyone remaining').props.onClick(); await partial.flush();
+  await partial.button('Paid with cash').props.onClick(); await partial.flush();
+  assert.equal(partial.visits().length, 1);
+  assert.ok(!partial.requests.some(request => request.body?.mode === 'cash'));
+  const covered = uiHarness({ covered: true }); await choose(covered);
+  covered.button('Select everyone remaining').props.onClick(); await covered.flush();
+  await covered.button('Paid with cash').props.onClick(); await covered.flush();
+  assert.equal(covered.visits().length, 2);
+  assert.ok(!covered.requests.some(request => request.body?.mode === 'cash'));
+  assert.ok(covered.text().includes('No admission payment is due'));
+});
+
+
+test('an interrupted cash receipt can retry even while the existing visits show pending payment', async () => {
+  const h = uiHarness({ pendingCash: true, initialVisits: [{ id: 'visit-child', person_id: 'child', household_id: family.id,
+    household_name: family.name, name: 'Sam', checked_in_at: '2026-11-11T15:00:00Z', price_cents: 1600, payment_status: 'pending' }] });
+  await h.flush(); await h.button('Open family / payment').props.onClick(); await h.flush();
+  await h.button('Retry cash recording').props.onClick(); await h.flush();
+  assert.equal(h.requests.filter(request => request.body?.mode === 'cash').length, 1);
+  assert.equal(h.requests.filter(request => request.url === '/api/checkin').length, 0);
+  assert.equal(h.visits()[0].payment_status, 'paid');
 });
