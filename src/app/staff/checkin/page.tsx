@@ -361,12 +361,27 @@ export default function StaffCheckinPage() {
     finally { if (!refreshed) { await refreshPayments().catch(error => setMessage(error.message)); setDeskRefresh(value => value + 1); } checkinBusy.current = false; setCheckingIn(false); }
   }
 
-  async function recordCash() {
-    if (cashBusy.current || checkinBusy.current || !isToday || !family || !enabled || !paymentsReady || busy || loading || checkingIn || checkingOut || launchUrl || needsVerification || (paymentUnverified && !pendingSale?.cash) || paymentPending.current || (pendingSale && !pendingSale.cash)) return;
-    if (!selected && !pendingSale?.cash) return;
+  async function recordCash(confirmCardClosed = false) {
+    if (cashBusy.current || checkinBusy.current || !isToday || !family || !enabled || !paymentsReady || busy || loading || checkingIn || checkingOut || pendingSale?.invoice) return;
+    const cardCheckout = pendingSale && !pendingSale.cash && !pendingSale.invoice ? pendingSale : null;
+    if ((launchUrl || needsVerification || paymentUnverified || paymentPending.current) && !pendingSale?.cash && !(cardCheckout && confirmCardClosed)) return;
+    if (cardCheckout && !confirmCardClosed) return;
+    if (!selected && !pendingSale) return;
     cashBusy.current = true;
     setBusy(true);
     try {
+      if (cardCheckout) {
+        const response = await fetch('/api/admin/admission/pos', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mode: 'recover', state: cardCheckout.id, confirm_no_payment: true }) });
+        const result = await response.json();
+        if (!response.ok || !result.ok || !['paid', 'cancelled'].includes(result.status)) throw new Error(result.error || 'Unable to verify the previous Square checkout. Cash was not recorded.');
+        clearPendingPos(cardCheckout.id);
+        window.history.replaceState({}, '', window.location.pathname);
+        if (result.status === 'paid') {
+          setMessage('Square payment found and verified — admission is paid. No cash payment was added.');
+          setDeskRefresh(value => value + 1);
+          return;
+        }
+      }
       const currentVisits = await refreshPayments();
       if (!currentVisits) return;
       if (!pendingSale?.cash && currentVisits.some(visit => visit.household_id === family.id && ['pending', 'review'].includes(visit.payment_status))) throw new Error('Check-in is saved. Verify the existing payment before recording cash.');
@@ -455,7 +470,14 @@ export default function StaffCheckinPage() {
   const locked = busy || checkingIn || !!checkingOut || !!launchUrl || needsVerification || !!completion;
   const entriesLocked = !isToday || locked || loading || !paymentsReady || !!pendingSale;
   const waiverBlocked = !!family && family.waiver_status !== 'completed';
-  const cashDisabled = !enabled || !isToday || busy || loading || !paymentsReady || checkingIn || !!checkingOut || !!launchUrl || needsVerification || (paymentUnverified && !pendingSale?.cash) || !!(pendingSale && !pendingSale.cash) || (!selected && !pendingSale?.cash);
+  const cashReviewRequired = !!pendingSale && !pendingSale.cash && !pendingSale.invoice;
+  const cashDisabledReason = !isToday ? 'Cash recording is available for today’s visits only.'
+    : !enabled ? 'Cash recording is currently unavailable.'
+    : loading || !paymentsReady ? 'Loading current payment status. Refresh if this does not finish.'
+    : pendingSale?.invoice ? 'An email invoice is open. Review or close that invoice before recording cash.'
+    : (paymentUnverified || launchUrl || needsVerification) && !pendingSale ? 'A Square payment needs review. Refresh payment status and check the existing receipt before recording cash.'
+    : !selected && !pendingSale ? 'There is no unpaid checked-in admission for this family.' : '';
+  const cashDisabled = busy || checkingIn || !!checkingOut || !!cashDisabledReason;
   const checkinDisabled = entriesLocked || !peopleIds.length || waiverBlocked;
   const checkinBlockReason = waiverBlocked ? 'A parent or legal guardian must complete the family waiver before check-in.'
     : needsVerification ? 'Verify the previous Square payment before recording another visit.'
@@ -605,7 +627,7 @@ export default function StaffCheckinPage() {
       <p><button type="button" style={{ ...button, ...(checkinDisabled ? { background: '#e4dfeb', color: '#62586d', cursor: 'not-allowed' } : {}) }} disabled={checkinDisabled} aria-describedby={checkinBlockReason ? 'checkin-block-reason' : undefined} onClick={() => void checkInFamily()}>{checkingIn ? 'Recording visits…' : waiverBlocked ? 'Waiver required before check-in' : `Check in ${peopleIds.length || ''} selected visitors`}</button></p>
       <p role="status" aria-live="polite">{message}</p>
     </section>}
-    <AdmissionHelp family={family} date={deskDate} onCashPayment={isToday ? recordCash : undefined} cashDisabled={cashDisabled} cashBusy={busy} disabled={busy || loading || checkingIn || !!checkingOut || !!completion} onOpenFamily={id => { void openFamily(id); }} onUpdated={() => {
+    <AdmissionHelp family={family} date={deskDate} onCashPayment={isToday ? recordCash : undefined} cashDisabled={cashDisabled} cashBusy={cashBusy.current} cashReviewRequired={cashReviewRequired} cashDisabledReason={cashDisabledReason} disabled={busy || loading || checkingIn || !!checkingOut || !!completion} onOpenFamily={id => { void openFamily(id); }} onUpdated={() => {
       void refreshPayments(); setDeskRefresh(value => value + 1); if (family) void openFamily(family.id, true);
     }} />
     {family && <AdmissionEmailInvoice familyId={family.id} date={deskDate} disabled={busy || loading || checkingIn || !!checkingOut || !!completion} onUpdated={() => { void refreshPayments(); setDeskRefresh(value => value + 1); }} />}

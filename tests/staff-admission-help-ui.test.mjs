@@ -58,3 +58,24 @@ test('Paid with cash sits immediately beside Already paid in Square and uses the
  const disabled=harness(async()=>({ok:true,cases:[]}),{onCashPayment:async()=>{},cashDisabled:true});await disabled.flush();
  assert.equal(disabled.button('Paid with cash').props.disabled,true);
 });
+
+
+test('unfinished card checkout opens cash review rather than disabling Paid with cash', async () => {
+ const calls=[];
+ const h=harness(async()=>({ok:true,cases:[]}),{onCashPayment:async confirmed=>calls.push(confirmed),cashDisabled:false,cashReviewRequired:true});await h.flush();
+ assert.equal(h.button('Paid with cash').props.disabled,false);
+ h.button('Paid with cash').props.onClick();await h.flush();
+ assert.equal(calls.length,0);
+ assert.match(text(h.tree),/Finish the unfinished Square checkout/);
+ assert.equal(h.button('Verify Square and record cash').props.disabled,true);
+ h.all('input').find(node=>node.props.type==='checkbox').props.onChange({target:{checked:true}});h.render();
+ assert.equal(h.button('Verify Square and record cash').props.disabled,false);
+ await h.button('Verify Square and record cash').props.onClick();await h.flush();
+ assert.deepEqual(calls,[true]);
+});
+
+test('disabled cash controls explain the actual blocking condition', async () => {
+ const h=harness(async()=>({ok:true,cases:[]}),{onCashPayment:async()=>{},cashDisabled:true,cashDisabledReason:'An email invoice is open.'});await h.flush();
+ assert.equal(h.button('Paid with cash').props.disabled,true);
+ assert.match(text(h.tree),/An email invoice is open/);
+});

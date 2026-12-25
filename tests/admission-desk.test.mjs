@@ -122,7 +122,7 @@ test('search and direct family lookup include confirmed alternate-profile bookin
   assert.equal((await apiHarness({ reservationRows: Array.from({ length: 501 }, () => booking) }).get('?q=Family')).status, 503);
 });
 
-function uiHarness({ waiver = 'completed', failPerson = '', failRefresh = false, pending = false, pendingCash = false, squareEnabled = true, checkinCode = '', covered = false, initialSearch = '', role = 'owner', verifyFailure = false, deskItems, failCheckout = false, syncStatus = 'pending', holdDesk = false, prepaid = false, homeScreen = false, initialVisits = [], cashFailures = 0, confirmationResult = { status: 'confirmed', family_link: 'linked', household_id: family.id } } = {}) {
+function uiHarness({ waiver = 'completed', failPerson = '', failRefresh = false, pending = false, pendingCash = false, squareEnabled = true, checkinCode = '', covered = false, initialSearch = '', role = 'owner', verifyFailure = false, deskItems, failCheckout = false, syncStatus = 'pending', holdDesk = false, prepaid = false, homeScreen = false, initialVisits = [], cashFailures = 0, recoverStatus = 'cancelled', recoverFailure = false, confirmationResult = { status: 'confirmed', family_link: 'linked', household_id: family.id } } = {}) {
   const hooks = [], effects = [], requests = [], navigations = [], listeners = {};
   let cursor = 0, tree, visits = initialVisits, timers = [], refreshes = 0, saleOpen = false, holdRead = false, holdSync = false;
   const storage = new Map(), intervals = [], heldReads = [];
@@ -157,6 +157,12 @@ function uiHarness({ waiver = 'completed', failPerson = '', failRefresh = false,
         results.push({ ok: true, person_id: id });
       }
       return Response.json({ ok: true, results });
+    }
+    if (body?.mode === 'recover') {
+      if (recoverFailure) return Response.json({ ok: false, error: 'Square still has a pending payment.' }, { status: 409 });
+      saleOpen = false; pending = false;
+      visits = visits.map(visit => ['due', 'pending', 'review'].includes(visit.payment_status) ? { ...visit, payment_status: recoverStatus === 'paid' ? 'paid' : 'due' } : visit);
+      return Response.json({ ok: true, status: recoverStatus });
     }
     if (body?.mode === 'cash') {
       if (cashFailures-- > 0) return Response.json({ ok: false, error: 'Cash receipt could not be confirmed. Refresh before retrying.' }, { status: 409 });
@@ -822,4 +828,31 @@ test('an interrupted cash receipt can retry even while the existing visits show 
   assert.equal(h.requests.filter(request => request.body?.mode === 'cash').length, 1);
   assert.equal(h.requests.filter(request => request.url === '/api/checkin').length, 0);
   assert.equal(h.visits()[0].payment_status, 'paid');
+});
+
+
+test('unfinished card checkout offers cash review and safely switches to a cash receipt', async () => {
+  const h = uiHarness({ pending: true, initialVisits: [{ ...existingCashVisit, payment_status: 'pending' }] });
+  await h.flush(); await h.button('Open family / payment').props.onClick(); await h.flush();
+  assert.equal(helpProps(h).cashDisabled, false);
+  assert.equal(helpProps(h).cashReviewRequired, true);
+  await helpProps(h).onCashPayment(); await h.flush();
+  assert.ok(!h.requests.some(request => request.body?.mode === 'cash' || request.body?.mode === 'recover'));
+  await helpProps(h).onCashPayment(true); await h.flush();
+  assert.deepEqual(h.requests.filter(request => ['recover', 'cash'].includes(request.body?.mode)).map(request => request.body.mode), ['recover', 'cash']);
+  assert.equal(h.visits()[0].payment_status, 'paid');
+  assert.equal(h.visits()[0].checked_in_at, existingCashVisit.checked_in_at);
+  assert.equal(h.requests.filter(request => request.url === '/api/checkin').length, 0);
+});
+
+test('cash switch never adds cash when Square finds a completed or still-pending card payment', async () => {
+  for (const options of [{ recoverStatus: 'paid' }, { recoverFailure: true }]) {
+    const h = uiHarness({ ...options, pending: true, initialVisits: [{ ...existingCashVisit, payment_status: 'pending' }] });
+    await h.flush(); await h.button('Open family / payment').props.onClick(); await h.flush();
+    await helpProps(h).onCashPayment(true); await h.flush();
+    assert.ok(!h.requests.some(request => request.body?.mode === 'cash'));
+    assert.equal(h.visits()[0].checked_in_at, existingCashVisit.checked_in_at);
+    if (options.recoverStatus === 'paid') assert.ok(h.text().includes('No cash payment was added'));
+    else assert.ok(h.text().includes('Square still has a pending payment'));
+  }
 });
