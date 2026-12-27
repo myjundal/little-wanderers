@@ -1,3 +1,4 @@
+import { loadAllOpenPlaySlots } from '@/lib/open-play-reservations';
 import { refreshOpenPlayQuote } from '@/lib/open-play-quote';
 import { waitUntil } from '@vercel/functions';
 import { sendOpenPlayReservationNotification } from '@/lib/admin-notifications';
@@ -11,6 +12,7 @@ import { createServerSupabaseClient } from '@/lib/supabase/server';
 import { getLatestHouseholdIdForUser } from '@/lib/households';
 import {
   SOFT_OPENING_START,
+  specialOpenPlayClosing, isLastOpenPlayArrival, openPlayClosingLabel,
   isOpenPlayArrivalAvailable,
   PUBLIC_OPEN_PLAY_START,
   SOFT_OPENING_END,
@@ -40,6 +42,7 @@ type ReservationPayload = {
   guardian_last_name?: string;
   children?: SoftOpeningPersonInput[];
   payment_choice?: string;
+  special_closing_confirmed_slot?: string;
   private_closing_confirmed_at?: string;
   party_overlap_confirmed_slot?: string;
   contact_email?: string;
@@ -78,7 +81,7 @@ export async function GET(req: Request) {
 
     const start = req && new URL(req.url).searchParams.get('source') === 'public' ? PUBLIC_OPEN_PLAY_START : SOFT_OPENING_START;
     const [slotsRes, reservationsRes] = await Promise.all([
-      context.admin
+      loadAllOpenPlaySlots(context.admin
         .from('open_play_reservation_slots')
         .select(OPEN_PLAY_SLOT_SELECT)
         .eq('is_soft_opening', true)
@@ -86,7 +89,7 @@ export async function GET(req: Request) {
         .gte('starts_at', start)
         .lt('starts_at', SOFT_OPENING_END)
         .gte('ends_at', new Date().toISOString())
-        .order('starts_at', { ascending: true }),
+        .order('starts_at', { ascending: true })),
       context.admin
         .from('open_play_reservations')
         .select(`${OPEN_PLAY_RESERVATION_SELECT}, slot:open_play_reservation_slots(${OPEN_PLAY_SLOT_SELECT})`)
@@ -221,6 +224,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: false, error: 'This Open Play visit time has already passed.' }, { status: 409, headers: NO_STORE_HEADERS });
     }
 
+    if (specialOpenPlayClosing(slot.starts_at) && isLastOpenPlayArrival(slot)) {
+      if (body?.special_closing_confirmed_slot !== slot.id) return NextResponse.json({ ok: false, code: 'special_closing_confirmation', error: `We close at ${openPlayClosingLabel(slot.starts_at)}. Please confirm this shorter visit works for your family.` }, { status: 409, headers: NO_STORE_HEADERS });
+      notes = [notes, `Early closing acknowledged: ${specialOpenPlayClosing(slot.starts_at)}; arrival window ${slot.id}.`].filter(Boolean).join('\n');
+    }
     const privatePartyDays = await readPrivatePartyDays(context.admin, [slot]);
     if (overlapsPrivateParty(slot, privatePartyDays)) {
       return NextResponse.json({ ok: false, error: 'This arrival window is unavailable for a private party. Please choose another arrival window.', code: 'private_party' }, { status: 409, headers: NO_STORE_HEADERS });
@@ -307,7 +314,7 @@ export async function POST(req: Request) {
           childCount, adultCount,
           startTime: slot.starts_at, endTime: slot.ends_at,
           amountCents: reservation.amount_cents,
-          closingTime: privateClosing,
+          closingTime: privateClosing ?? specialOpenPlayClosing(slot.starts_at) ?? undefined,
           paymentStatus: reservation.payment_status,
           paymentChoice: reservation.payment_choice,
         });
