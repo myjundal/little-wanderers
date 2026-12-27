@@ -3,7 +3,7 @@ import { refreshOpenPlayQuote } from '@/lib/open-play-quote';
 import { waitUntil } from '@vercel/functions';
 import { sendOpenPlayReservationNotification } from '@/lib/admin-notifications';
 import { sendOpenPlayConfirmation } from '@/lib/open-play-confirmation';
-import { readPrivatePartyDays, overlapsPrivateParty, privatePartyClosingToConfirm } from '@/lib/private-party-open-play';
+import { readPrivatePartyDays, overlapsPrivateParty, privatePartyClosingToConfirm, privatePartyDayForSlot } from '@/lib/private-party-open-play';
 import { getPartyDateKey } from '@/lib/party-config';
 import { logger } from '@/lib/logger';
 import { NextResponse } from 'next/server';
@@ -233,7 +233,7 @@ export async function POST(req: Request) {
     if (overlapsPrivateParty(slot, privatePartyDays)) {
       return NextResponse.json({ ok: false, error: 'This arrival window is unavailable for a private party. Please choose another arrival window.', code: 'private_party' }, { status: 409, headers: NO_STORE_HEADERS });
     }
-    const privateClosing = privatePartyDays.find(day => !day.reopens_at && day.date === getPartyDateKey(slot.starts_at))?.starts_at;
+    const privateClosing = privatePartyDayForSlot(slot, privatePartyDays)?.starts_at;
     const closingToConfirm = privatePartyClosingToConfirm(slot, privatePartyDays);
     if (closingToConfirm) {
       const closingLabel = new Date(closingToConfirm).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });

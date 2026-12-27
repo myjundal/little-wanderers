@@ -1,9 +1,8 @@
 import { loadAllOpenPlaySlots } from '@/lib/open-play-reservations';
-import { readPrivatePartyDays, overlapsPrivateParty } from '@/lib/private-party-open-play';
+import { readPrivatePartyDays, overlapsPrivateParty, privatePartyDayForSlot } from '@/lib/private-party-open-play';
 import { requireOwnerContext, requireStaffContext } from '@/lib/authz';
 import { isOpenPlayArrivalAvailable, isUuid, OPEN_PLAY_SLOT_SELECT, OPEN_PLAY_RESERVATION_SELECT, SOFT_OPENING_END } from '@/lib/open-play-reservations';
 import { readSoftOpeningFamily } from '@/lib/soft-opening-family';
-import { getPartyDateKey } from '@/lib/party-config';
 import { createStaffOpenPlayReservation } from '@/lib/staff-open-play';
 export const dynamic = 'force-dynamic';
 const headers = { 'Cache-Control': 'private, no-store' };
@@ -25,7 +24,7 @@ export async function GET(_req: Request, { params }: Params) {
     if (occupancy.error) throw new Error();
     return Response.json({ ok: true, family, reservations: reservations.data, slots: available.map(slot => {
       const rows = (occupancy.data ?? []).filter(r => r.slot_id === slot.id);
-      return { ...slot, closing_at: privateDays.find(day => !day.reopens_at && day.date === getPartyDateKey(slot.starts_at))?.starts_at ?? null, remaining_children: Math.max(0, slot.capacity_children - rows.reduce((n, r) => n + r.child_count, 0)), remaining_total: slot.capacity_total == null ? null : Math.max(0, slot.capacity_total - rows.reduce((n, r) => n + r.child_count + r.adult_count, 0)) };
+      return { ...slot, closing_at: privatePartyDayForSlot(slot, privateDays)?.starts_at ?? null, remaining_children: Math.max(0, slot.capacity_children - rows.reduce((n, r) => n + r.child_count, 0)), remaining_total: slot.capacity_total == null ? null : Math.max(0, slot.capacity_total - rows.reduce((n, r) => n + r.child_count + r.adult_count, 0)) };
     }) }, { headers });
   } catch { return Response.json({ ok: false, error: 'Unable to load Open Play reservations.' }, { status: 503, headers }); }
 }

@@ -2,15 +2,24 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getPartyDateKey, toPartyDateTimeIso } from '@/lib/party-config';
 
 export const PARTY_PRIVACY_UPDATED_EVENT = 'party-privacy-updated';
-export type PrivatePartyDay = { date: string; starts_at: string; ends_at: string; arrival_cutoff?: string; reopens_at?: string };
+export type PrivatePartyDay = { date: string; starts_at: string; ends_at: string; arrival_cutoff?: string; reopens_at?: string; morning?: boolean };
 type VisitWindow = { id: string; starts_at: string; ends_at: string };
+
+const morningHour = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/New_York', hour: '2-digit', hourCycle: 'h23' });
+export function isMorningPrivateParty(start: string) {
+  return getPartyDateKey(start) >= '2027-01-01' && Number(morningHour.format(new Date(start))) < 13;
+}
+
+export function privatePartyDayForSlot(slot: Pick<VisitWindow, 'starts_at' | 'ends_at'>, days: PrivatePartyDay[]) {
+  const date = getPartyDateKey(slot.starts_at);
+  return days.filter(day => day.date === date && Date.parse(slot.starts_at) < Date.parse(day.ends_at))
+    .sort((a,b) => Date.parse(a.starts_at)-Date.parse(b.starts_at))[0];
+}
 
 export function privatePartyWindow(partyStart: string): PrivatePartyDay {
   const date = getPartyDateKey(partyStart);
-  // One-off owner exception for the January 24 morning party; afternoon party stays shared.
-  if (new Date(partyStart).getTime() === Date.parse('2027-01-24T10:00:00-05:00')) {
-    const end = toPartyDateTimeIso(date, 14);
-    return { date, starts_at: toPartyDateTimeIso(date, 9), ends_at: end, arrival_cutoff: toPartyDateTimeIso(date, 9), reopens_at: end };
+  if (isMorningPrivateParty(partyStart)) {
+    return { date, starts_at: toPartyDateTimeIso(date, 11), ends_at: toPartyDateTimeIso(date, 13), arrival_cutoff: toPartyDateTimeIso(date, 10), reopens_at: toPartyDateTimeIso(date, 13), morning: true };
   }
   // Owner-requested November 22 schedule: last arrival 1–2 PM, public close 3 PM.
   const closingHour = date === '2026-11-22' ? 15 : 16;
@@ -27,8 +36,8 @@ export function overlapsPrivateParty(slot: Pick<VisitWindow, 'starts_at' | 'ends
 
 /** The final arrival hour needs agreement to the shorter stay, including members. */
 export function privatePartyClosingToConfirm(slot: Pick<VisitWindow, 'starts_at' | 'ends_at'>, days: PrivatePartyDay[]) {
-  const day = days.find(day => getPartyDateKey(slot.starts_at) === day.date);
-  if (!day || day.reopens_at) return null;
+  const day = privatePartyDayForSlot(slot, days);
+  if (!day) return null;
   const cutoff = Date.parse(privatePartyArrivalCutoff(day)), end = Date.parse(slot.ends_at);
   return end <= cutoff && end > cutoff - 3600000 && Date.parse(slot.starts_at) < cutoff ? day.starts_at : null;
 }
@@ -42,7 +51,7 @@ export async function readPrivatePartyDays(admin: SupabaseClient, windows: Visit
     .gte('start_time', toPartyDateTimeIso(dates[0], 0))
     .lt('start_time', toPartyDateTimeIso(last.toISOString().slice(0, 10), 0)).order('start_time').limit(1000);
   if (result.error || (result.data?.length ?? 0) >= 1000) throw new Error('Unable to verify private-party availability. Please refresh before reserving.');
-  return [...new Map((result.data ?? []).map(party => { const window = privatePartyWindow(party.start_time); return [window.date, window] as const; })).values()];
+  return [...new Map((result.data ?? []).map(party => { const window = privatePartyWindow(party.start_time); return [window.starts_at, window] as const; })).values()];
 }
 
 export async function readPrivatePartyConflicts(admin: SupabaseClient, partyStart: string) {

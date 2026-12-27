@@ -136,29 +136,43 @@ test('an early last arrival remains bookable while hidden later windows reject d
  }
 });
 
-test('January 24 morning exception blocks 9am–2pm and leaves the shared afternoon party open', async t => {
+test('2027 morning private parties allow ten 9–10 arrivals, require 11am departure, reopen at 1pm, and restore on cancellation', async t => {
  const h=await fixture();t.after(()=>h.db.close());
- await h.db.exec(fs.readFileSync('db/migrations/20261219_jan24_private_morning.sql','utf8'));
- await h.db.query('insert into party_bookings(start_time,end_time,is_private) values($1,$2,true)',[iso('2027-01-24',10),iso('2027-01-24',13)]);
- await h.party('2027-01-24',false);
- const block=availability.privatePartyWindow(iso('2027-01-24',10));
- assert.equal(block.starts_at,iso('2027-01-24',9));assert.equal(block.ends_at,iso('2027-01-24',14));
- assert.equal(block.reopens_at,iso('2027-01-24',14));
- for(const hour of [9,10,11,12,13]) {
-   const slot=await h.slot('2027-01-24',hour);
-   await assert.rejects(h.reserve(slot),/private party/);
-   assert.equal(availability.overlapsPrivateParty({starts_at:iso('2027-01-24',hour),ends_at:iso('2027-01-24',hour+1)},[block]),true);
- }
- for(const hour of [8,14,15,16,17]) {
-   await h.reserve(await h.slot('2027-01-24',hour));
-   const window={starts_at:iso('2027-01-24',hour),ends_at:iso('2027-01-24',hour+1)};
-   assert.equal(availability.overlapsPrivateParty(window,[block]),false);
-   assert.equal(availability.privatePartyClosingToConfirm(window,[block]),null);
- }
- assert.equal(availability.privatePartyWindow(iso('2027-01-24',15)).starts_at,iso('2027-01-24',16));
- const normal=await h.party('2027-01-25',true);
- await assert.rejects(h.reserve(await h.slot('2027-01-25',16)),/private party/);
- await h.db.query("update party_bookings set status='cancelled' where start_time=$1",[iso('2027-01-24',10)]);
- await h.reserve(await h.slot('2027-01-24',10));
- assert.ok(normal);
+ await h.db.exec(fs.readFileSync('db/migrations/20261213_party_open_play_capacity.sql','utf8'));
+ await h.db.exec(fs.readFileSync('db/migrations/20261216_party_arrival_lead_in_limits.sql','utf8'));
+ await h.db.exec(fs.readFileSync('db/migrations/20261227_morning_private_2027.sql','utf8'));
+ const date='2099-03-13';
+ const nine=await h.slot(date,9);
+ await h.db.query('update open_play_reservation_slots set capacity_children=6 where id=$1',[nine]);
+ const party=(await h.db.query('insert into party_bookings(start_time,end_time,is_private) values($1,$2,true) returning id',[iso(date,10),iso(date,13)])).rows[0].id;
+ const block=availability.privatePartyWindow(iso(date,10));
+ assert.equal(block.starts_at,iso(date,11));assert.equal(block.ends_at,iso(date,13));assert.equal(block.arrival_cutoff,iso(date,10));assert.equal(block.reopens_at,iso(date,13));
+ assert.equal((await h.db.query('select capacity_children from open_play_reservation_slots where id=$1',[nine])).rows[0].capacity_children,10);
+ const reservation=await h.reserve(nine,10);await assert.rejects(h.reserve(nine),/capacity|full/i);
+ assert.equal(availability.privatePartyClosingToConfirm({starts_at:iso(date,9),ends_at:iso(date,10)},[block]),iso(date,11));
+ for(const hour of [10,11,12]){const slot=await h.slot(date,hour);await assert.rejects(h.reserve(slot),/private party/);assert.equal(availability.overlapsPrivateParty({starts_at:iso(date,hour),ends_at:iso(date,hour+1)},[block]),true);}
+ for(const hour of [13,14,15,16,17])await h.reserve(await h.slot(date,hour));
+ await h.db.query('update party_bookings set is_private=false where id=$1',[party]);
+ assert.equal((await h.db.query('select capacity_children from open_play_reservation_slots where id=$1',[nine])).rows[0].capacity_children,4);
+ assert.equal((await h.db.query('select child_count from open_play_reservations where id=$1',[reservation])).rows[0].child_count,10);
+ await h.db.query('update party_bookings set is_private=true where id=$1',[party]);
+ assert.equal((await h.db.query('select capacity_children from open_play_reservation_slots where id=$1',[nine])).rows[0].capacity_children,10);
+ await h.db.query("update party_bookings set status='cancelled' where id=$1",[party]);
+ assert.equal((await h.db.query('select capacity_children from open_play_reservation_slots where id=$1',[nine])).rows[0].capacity_children,6);
+ await h.reserve(await h.slot(date,10));
+ assert.equal(availability.isMorningPrivateParty(iso('2026-12-31',10)),false);
+ assert.equal(availability.privatePartyWindow(iso('2027-01-24',10)).reopens_at,iso('2027-01-24',13));
+ for(const date of ['2027-03-13','2027-03-14','2027-11-07']) assert.equal(availability.privatePartyWindow(iso(date,10)).starts_at,iso(date,11));
+});
+
+test('morning and afternoon private parties on the same date retain both closures and the correct visit consent', async () => {
+ const date='2099-05-09';const parties=[{start_time:iso(date,10)},{start_time:iso(date,15)}];
+ const q={select(){return q},eq(){return q},neq(){return q},gte(){return q},lt(){return q},order(){return q},async limit(){return {data:parties,error:null}}};
+ const days=await availability.readPrivatePartyDays({from:()=>q},[{id:'s',starts_at:iso(date,9),ends_at:iso(date,17)}]);
+ assert.equal(days.length,2);
+ assert.equal(availability.privatePartyClosingToConfirm({starts_at:iso(date,9),ends_at:iso(date,10)},days),iso(date,11));
+ assert.equal(availability.privatePartyClosingToConfirm({starts_at:iso(date,14),ends_at:iso(date,15)},days),iso(date,16));
+ assert.equal(availability.overlapsPrivateParty({starts_at:iso(date,10),ends_at:iso(date,11)},days),true);
+ assert.equal(availability.overlapsPrivateParty({starts_at:iso(date,15),ends_at:iso(date,16)},days),true);
+ assert.equal(availability.overlapsPrivateParty({starts_at:iso(date,13),ends_at:iso(date,14)},days),false);
 });

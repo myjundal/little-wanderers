@@ -9,7 +9,7 @@ type Booking = { id: string; start_time: string; end_time: string; is_private: b
 type Conflict = { id: string; household_id: string; household_name: string; child_count: number; adult_count: number };
 
 export default function PartyPrivacyEditor({ booking, disabled = false }: { booking: Booking; disabled?: boolean }) {
-  const morningException = Boolean(privatePartyWindow(booking.start_time).reopens_at);
+  const morningException = Boolean(privatePartyWindow(booking.start_time).morning);
   const [isPrivate, setPrivate] = useState(booking.is_private);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -44,7 +44,7 @@ export default function PartyPrivacyEditor({ booking, disabled = false }: { book
       setPrivate(result.item.is_private); setConflicts(result.conflicts ?? []);
       setMessage(!result.conflicts_available
         ? 'Private setting saved. Unable to check existing reservations; refresh and review Open Play before the party.'
-        : result.item.is_private && morningException ? 'Private morning party saved. Open Play is unavailable 9am–2pm and reopens at 2pm.'
+        : result.item.is_private && morningException ? 'Private morning party saved. Open Play arrival is 9–10am for up to 10 children; guests must leave by 11am. Exclusive party time is 11am–1pm.'
         : result.item.is_private ? 'Private party saved. New arrivals end at 3pm; Open Play ends at 4pm. The 2–3pm window asks families to confirm the shorter visit.'
         : 'Private setting removed. Manually closed times remain closed.');
       window.dispatchEvent(new CustomEvent(PARTY_PRIVACY_UPDATED_EVENT, { detail: result.item }));
@@ -56,14 +56,14 @@ export default function PartyPrivacyEditor({ booking, disabled = false }: { book
   return <section className={styles.editor} aria-label="Private party setting">
     <label className={styles.privacyToggle}>
       <input type="checkbox" checked={isPrivate} disabled={busy || disabled} onChange={event => void save(event.target.checked)} />
-      {morningException ? 'Private party · January 24 morning exception, 9am–2pm' : 'Private party · exclusive use 4–6pm'}
+      {morningException ? 'Private party · 10–11am setup/guest arrivals, exclusive use 11am–1pm' : 'Private party · exclusive use 4–6pm'}
     </label>
-    {morningException ? <p>One-off January 24 morning exception: Open Play is unavailable 9am–2pm and opens at 2pm. The afternoon party is unchanged.</p> : <p>Checking this ends new arrivals at 3pm and Open Play at 4pm on the party date. The last arrival window is 2–3pm, with confirmation of the 4pm closing time. The block follows date changes and ends if this party is cancelled or unchecked.</p>}
+    {morningException ? <p>For 2027 morning parties: setup and party guest arrivals are 10–11am, followed by exclusive use 11am–1pm. Open Play accepts only 9–10am arrivals, up to 10 children, with acknowledgment that everyone must leave by 11am. Open Play resumes at 1pm.</p> : <p>Checking this ends new arrivals at 3pm and Open Play at 4pm on the party date. The last arrival window is 2–3pm, with confirmation of the 4pm closing time. The block follows date changes and ends if this party is cancelled or unchecked.</p>}
     <p>Existing reservations are kept. Manually closed times stay closed when you uncheck this.</p>
     {error && <p className={styles.error} role="alert">{error}</p>}
     <p className={styles.feedback} role="status" aria-live="polite">{busy ? 'Saving private setting…' : message}</p>
     {conflicts.length > 0 && <div role="alert">
-      <strong>{conflicts.length} existing Open Play reservation{conflicts.length === 1 ? '' : 's'} overlap {morningException ? 'the 9am–2pm closure' : 'the 3pm arrival cutoff'}. Contact these families to arrange changes; nothing was cancelled.</strong>
+      <strong>{conflicts.length} existing Open Play reservation{conflicts.length === 1 ? '' : 's'} overlap {morningException ? '10am–1pm arrival restriction' : 'the 3pm arrival cutoff'}. Contact these families to arrange changes; nothing was cancelled.</strong>
       <ul>{conflicts.map(item => <li key={item.id}><Link href={`/staff/families/${item.household_id}`}>{item.household_name}</Link> · {item.child_count} children / {item.adult_count} adults</li>)}</ul>
     </div>}
   </section>;

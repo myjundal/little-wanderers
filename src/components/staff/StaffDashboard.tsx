@@ -529,6 +529,8 @@ export default function StaffDashboard({ view = 'overview', canManageClasses = f
     });
   }, [partyBookings]);
 
+  const [savingPartyStatus, setSavingPartyStatus] = useState<string | null>(null);
+  const [partyStatusMessage, setPartyStatusMessage] = useState('');
   const load = useCallback(async (background = false) => {
     if (!background) setLoading(true);
     setMessage(null);
@@ -746,21 +748,22 @@ export default function StaffDashboard({ view = 'overview', canManageClasses = f
   };
 
   const updatePartyStatus = async (bookingId: string, status: 'confirmed' | 'cancelled') => {
-    const res = await fetch(`/api/admin/party-bookings/${bookingId}/status`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ status, notes: statusNote[bookingId] ?? '' }),
-    });
-    const json = await res.json();
-
-    if (!res.ok || !json.ok) {
-      setMessage(json.error ?? 'Could not update booking status.');
-      return;
-    }
-
-    setMessage(`Party booking marked ${status}.`);
-    setStatusNote((prev) => ({ ...prev, [bookingId]: '' }));
-    await load();
+    if (savingPartyStatus) return;
+    setSavingPartyStatus(bookingId); setPartyStatusMessage('');
+    try {
+      const res = await fetch(`/api/admin/party-bookings/${bookingId}/status`, {
+        method: 'PATCH', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ status, notes: statusNote[bookingId] ?? '' }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) throw new Error(json.error ?? 'Could not update booking status.');
+      setMessage(`Party booking marked ${status}.`); setPartyStatusMessage(`Party booking marked ${status}.`);
+      setStatusNote(prev => ({ ...prev, [bookingId]: '' }));
+      await load();
+    } catch (cause) {
+      const text = cause instanceof Error ? cause.message : 'Unable to update booking. Please try again.';
+      setPartyStatusMessage(text); setMessage(text);
+    } finally { setSavingPartyStatus(null); }
   };
 
   const updatePartyDraft = (bookingId: string, next: Partial<{ child: string; adult: string; total: string }>) => {
@@ -890,13 +893,14 @@ export default function StaffDashboard({ view = 'overview', canManageClasses = f
         <strong>{selectedBooking.status === 'cancelled' ? 'Cancelled on:' : 'Last status change:'}</strong>{' '}
         {selectedBooking.status_updated_at ? new Date(selectedBooking.status_updated_at).toLocaleString() : '-'}
       </p>
+      <p role="status" aria-live="polite">{savingPartyStatus === selectedBooking.id ? 'Updating booking…' : partyStatusMessage}</p>
       <textarea rows={3} placeholder="Optional staff note for this status change" value={statusNote[selectedBooking.id] ?? ''} onChange={(e) => setStatusNote((prev) => ({ ...prev, [selectedBooking.id]: e.target.value }))} style={{ ...inputStyle, marginTop: 12 }} />
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 12 }}>
         {selectedBooking.status === 'pending' && (
-          <button style={{ ...buttonStyle, background: '#2f7a47', color: '#fff', flex: '1 1 180px' }} onClick={() => updatePartyStatus(selectedBooking.id, 'confirmed')}>Confirm booking</button>
+          <button style={{ ...buttonStyle, background: '#2f7a47', color: '#fff', flex: '1 1 180px' }} disabled={Boolean(savingPartyStatus)} onClick={() => void updatePartyStatus(selectedBooking.id, 'confirmed')}>Confirm booking</button>
         )}
         {selectedBooking.status !== 'cancelled' && !isCompletedParty(selectedBooking, partyNow) && (
-          <button style={{ ...buttonStyle, background: '#fff0fb', color: '#8a3f6b', flex: '1 1 180px' }} onClick={() => updatePartyStatus(selectedBooking.id, 'cancelled')}>Cancel booking</button>
+          <button style={{ ...buttonStyle, background: '#fff0fb', color: '#8a3f6b', flex: '1 1 180px' }} disabled={Boolean(savingPartyStatus)} onClick={() => void updatePartyStatus(selectedBooking.id, 'cancelled')}>Cancel booking</button>
         )}
       </div>
     </div>
