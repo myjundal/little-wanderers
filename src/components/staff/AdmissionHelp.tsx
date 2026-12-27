@@ -36,6 +36,11 @@ export default function AdmissionHelp({ family, date, disabled, onUpdated, onOpe
   const waiver = waivers.find(row => row.id === waiverId), receipt = receipts.find(row => row.order_id === receiptId);
   const children = family?.people.filter(person => person.role === 'child') ?? [];
   const locked = disabled || busy;
+  const mappedChildren = waiver?.children.map(child => children.find(person => person.id === mapping[child.id]));
+  const completeMapping = !!waiver && waiver.children.length === children.length && waiver.children.every(child => !!mapping[child.id]) && new Set(waiver.children.map(child => mapping[child.id])).size === children.length;
+  const sameBirthdays = completeMapping && waiver!.children.every((child, index) => !!child.birthdate && mappedChildren?.[index]?.birthdate === child.birthdate);
+  const effectiveReason = sameBirthdays ? `Guardian confirmed the existing signed waiver and each matched child in person; all child birthdays match the selected family.${reason.trim() ? ` Note: ${reason.trim()}` : ''}` : reason.trim();
+  const waiverBlock = !waiver ? '' : !completeMapping ? 'Match every signed child to a different child in this family. Child counts must match.' : effectiveReason.length < 10 ? 'Enter at least 10 characters explaining the name or birthday difference.' : !confirmed ? 'Check the guardian confirmation below to connect this waiver.' : '';
 
   async function refreshCases() {
     try {
@@ -76,7 +81,7 @@ export default function AdmissionHelp({ family, date, disabled, onUpdated, onOpe
     });
   }
   function chooseWaiver(id: string) {
-    setWaiverId(id); setConfirmed(false);
+    setWaiverId(id); setConfirmed(false); setReason('');
     const selected = waivers.find(row => row.id === id), guesses: Record<string, string> = {};
     for (const child of selected?.children ?? []) {
       const matches = children.filter(person => person.first_name?.trim().toLowerCase() === child.first_name?.trim().toLowerCase());
@@ -89,7 +94,7 @@ export default function AdmissionHelp({ family, date, disabled, onUpdated, onOpe
     const current = generation.current;
     await perform(async () => {
       if (tab === 'payment') await request({ mode: 'link_receipt', household_id: family.id, date, order_id: receiptId, confirmed: true });
-      else await request({ mode: 'link_waiver', household_id: family.id, date, waiver_id: waiverId, reason, guardian_confirmed: true,
+      else await request({ mode: 'link_waiver', household_id: family.id, date, waiver_id: waiverId, reason: effectiveReason, guardian_confirmed: true,
         mapping: waiver?.children.map(child => ({ source_id: child.id, target_id: mapping[child.id] })) });
       if (current !== generation.current) return;
       setMessage(tab === 'payment' ? 'Receipt verified and linked. Admission is paid; do not charge again.' : 'Signed waiver connected. Recheck the family above and continue check-in.');
@@ -115,7 +120,7 @@ export default function AdmissionHelp({ family, date, disabled, onUpdated, onOpe
       <p><strong>{family.name || 'Selected family'}</strong> · Visit date {date} (Eastern)</p>
       <div className={styles.tabs} role="group" aria-label="Admission help type">
         {(['payment', 'cash', 'waiver', 'other'] as const).map(value => value === 'cash' ? onCashPayment && <button key={value} type="button" disabled={locked || cashDisabled} onClick={() => { if (cashReviewRequired) { setTab('cash'); setCashConfirmed(false); } else void onCashPayment(); }}>{cashBusy ? 'Recording cash payment…' : 'Paid with cash'}</button> : <button key={value} type="button" aria-pressed={tab === value} disabled={locked} onClick={() => {
-          setTab(value); setQuery(''); setConfirmed(false); setMessage(''); caseRequest.current = null;
+          setTab(value); setQuery(value === 'waiver' ? (family.people.find(person => person.role !== 'child')?.first_name || '') : ''); setConfirmed(false); setMessage(''); caseRequest.current = null;
         }}>{value === 'payment' ? 'Already paid in Square' : value === 'waiver' ? 'Find signed waiver' : 'Other issue'}</button>)}
       </div>
       {onCashPayment && cashDisabled && cashDisabledReason && <p role="status">{cashDisabledReason}</p>}
@@ -131,7 +136,7 @@ export default function AdmissionHelp({ family, date, disabled, onUpdated, onOpe
         <label className={styles.field}>{tab === 'payment' ? 'Square receipt / card last four' : 'Guardian name, email or phone'}
           <input value={query} maxLength={200} disabled={locked} onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && query.trim().length >= 3) void search(); }} />
         </label>
-        <button type="button" disabled={locked || query.trim().length < 3} onClick={() => void search()}>{busy ? 'Checking…' : tab === 'payment' ? 'Find completed receipt' : 'Find signed waiver'}</button>
+        <button type="button" disabled={locked || query.trim().length < 3} onClick={() => void search()}>{busy ? 'Checking…' : tab === 'payment' ? 'Find completed receipt' : 'Search waivers'}</button>
       </>}
       {tab === 'payment' && receipts.map(row => <label key={row.order_id} className={styles.choice}>
         <input type="radio" name="help-receipt" disabled={locked} checked={receiptId === row.order_id} onChange={() => { setReceiptId(row.order_id); setConfirmed(false); }} />
@@ -153,12 +158,14 @@ export default function AdmissionHelp({ family, date, disabled, onUpdated, onOpe
             {target?.birthdate && target.birthdate !== child.birthdate && <p className={styles.warning}>Birthdays differ. Confirm this is the same child and the existing family birthday is correct. Describe the entry mistake below. If uncertain, save for owner review and have the guardian complete a corrected waiver.</p>}
           </div>;
         })}
-        <label className={styles.field}>Why the records did not match / what the guardian confirmed<textarea value={reason} maxLength={1000} disabled={locked} onChange={event => setReason(event.target.value)} /></label>
+        {sameBirthdays ? <p>All child birthdays match. Confirm the guardian below, then connect the signed waiver.</p> : <p>A birthday is missing or different. Explain what the guardian confirmed (at least 10 characters).</p>}
+        <label className={styles.field}>{sameBirthdays ? 'Additional note (optional)' : 'Why the records did not match / what the guardian confirmed'}<textarea value={reason} maxLength={1000} disabled={locked} onChange={event => setReason(event.target.value)} /></label>
       </div>}
       {((tab === 'payment' && receipt) || (tab === 'waiver' && waiver)) && <div className={styles.review}>
         <label className={styles.confirm}><input type="checkbox" checked={confirmed} disabled={locked} onChange={event => setConfirmed(event.target.checked)} />
           <span>{tab === 'payment' ? `I checked this receipt in Square and confirm it is this family’s ${money(receipt!.admission_cents)} admission payment.` : 'The guardian confirms this is their signature, every matched child is the same child, and the existing family birthdays are correct.'}</span></label>
-        <button type="button" className={styles.primary} disabled={locked || !confirmed || (tab === 'waiver' && (reason.trim().length < 10 || waiver!.children.length !== children.length || waiver!.children.some(child => !mapping[child.id]) || new Set(Object.values(mapping)).size !== children.length))} onClick={() => void link()}>
+        {tab === 'waiver' && waiverBlock && <p role="status">{waiverBlock}</p>}
+        <button type="button" className={styles.primary} disabled={locked || !confirmed || (tab === 'waiver' && !!waiverBlock)} onClick={() => void link()}>
           {tab === 'payment' ? 'Connect receipt — mark admission paid' : 'Connect signed waiver'}
         </button>
       </div>}

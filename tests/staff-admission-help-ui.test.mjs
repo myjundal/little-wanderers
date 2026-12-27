@@ -31,7 +31,7 @@ test('staff receipt selection requires confirmation, sends one connection on rap
 test('staff must map a nickname to each child and confirm the birthday difference before connecting a waiver',async()=>{
  const signed={id:'waiver-one',guardian:'Parent Example',email:'parent@example.test',phone:'+18605551234',signed_at:'2026-11-14T15:00:00Z',children:[{id:'signed-a',first_name:'Addie',last_name:'Example',birthdate:'2022-10-20'},{id:'signed-b',first_name:'Elliot',last_name:'Example',birthdate:'2024-08-30'}]};
  const h=harness(async body=>!body?{ok:true,cases:[]}:body.mode==='search_waivers'?{ok:true,waivers:[signed]}:{ok:true,status:'linked'});await h.flush();
- h.button('Find signed waiver',true).props.onClick();h.render();h.all('input')[0].props.onChange({target:{value:'Parent Example'}});h.render();h.button('Find signed waiver').props.onClick();await h.flush();
+ h.button('Find signed waiver',true).props.onClick();h.render();h.all('input')[0].props.onChange({target:{value:'Parent Example'}});h.render();h.button('Search waivers').props.onClick();await h.flush();
  h.all('input').find(n=>n.props.type==='radio').props.onChange();h.render();assert.equal(h.button('Connect signed waiver').props.disabled,true);
  h.all('select')[0].props.onChange({target:{value:'child-a'}});h.render();assert.match(text(h.tree),/Birthdays differ/);
  h.all('textarea')[0].props.onChange({target:{value:'Guardian confirmed nickname and corrected family birthday.'}});h.render();h.all('input').find(n=>n.props.type==='checkbox').props.onChange({target:{checked:true}});h.render();
@@ -78,4 +78,16 @@ test('disabled cash controls explain the actual blocking condition', async () =>
  const h=harness(async()=>({ok:true,cases:[]}),{onCashPayment:async()=>{},cashDisabled:true,cashDisabledReason:'An email invoice is open.'});await h.flush();
  assert.equal(h.button('Paid with cash').props.disabled,true);
  assert.match(text(h.tree),/An email invoice is open/);
+});
+
+
+test('matching birthdays need only mapping and guardian confirmation, without an unexplained required note', async()=>{
+ const signed={id:'waiver-match',guardian:'Parent Example',signed_at:'2026-11-14T15:00:00Z',children:family.people.map((p,i)=>({...p,id:'signed-'+i,last_name:'E'}))};
+ const h=harness(async body=>!body?{ok:true,cases:[]}:body.mode==='search_waivers'?{ok:true,waivers:[signed]}:{ok:true,status:'linked'});await h.flush();
+ h.button('Find signed waiver',true).props.onClick();h.render();h.all('input')[0].props.onChange({target:{value:'Parent Example'}});h.render();h.button('Search waivers').props.onClick();await h.flush();
+ h.all('input').find(n=>n.props.type==='radio').props.onChange();h.render();
+ assert.match(text(h.tree),/Check the guardian confirmation/);assert.equal(h.button('Connect signed waiver').props.disabled,true);
+ h.all('input').find(n=>n.props.type==='checkbox').props.onChange({target:{checked:true}});h.render();
+ assert.equal(h.button('Connect signed waiver').props.disabled,false);h.button('Connect signed waiver').props.onClick();await h.flush();
+ const linked=h.requests.find(r=>r.mode==='link_waiver');assert.ok(linked.reason.length>=10);assert.equal(linked.guardian_confirmed,true);assert.equal(linked.mapping.length,2);assert.match(text(h.tree),/Signed waiver connected/);
 });
