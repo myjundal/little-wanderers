@@ -31,7 +31,9 @@ export async function PATCH(req: Request, { params: pendingParams }: { params: P
       return Response.json({ ok: false, error: 'booking not found' }, { status: 404 });
     }
 
-    if (booking.square_environment && booking.status === 'pending' && nextStatus !== 'pending') {
+    if (booking.square_environment && booking.status === 'pending' && nextStatus !== 'pending'
+      && !(nextStatus === 'cancelled' && !booking.square_customer_id && !booking.square_order_id && !booking.square_invoice_id
+        && !booking.payment_review_required && !booking.deposit_paid_cents && !booking.balance_paid_cents)) {
       const { closePartyCheckout, reconcilePartyCheckout, partyCheckoutFromBooking } = await import('@/lib/party-deposit');
       const checkout = partyCheckoutFromBooking(booking);
       const verified = await (nextStatus === 'cancelled' ? closePartyCheckout(context.admin, checkout) : reconcilePartyCheckout(context.admin, checkout));
@@ -60,16 +62,17 @@ export async function PATCH(req: Request, { params: pendingParams }: { params: P
       return Response.json({ ok: false, error: `Cannot change ${currentStatus} to ${nextStatus}` }, { status: 409 });
     }
 
-    const { error: updateErr } = await context.admin
+    const { data: updated, error: updateErr } = await context.admin
       .from('party_bookings')
       .update({ status: nextStatus, status_updated_at: new Date().toISOString() })
-      .eq('id', params.id).eq('status', booking.status);
+      .eq('id', params.id).eq('status', booking.status).eq('updated_at', booking.updated_at).select('id,status').maybeSingle();
 
     if (updateErr) {
       return Response.json({ ok: false, error: updateErr.message }, { status: 500 });
     }
 
-    return Response.json({ ok: true });
+    if (!updated) return Response.json({ ok: false, error: 'This booking changed. Refresh and try again.' }, { status: 409 });
+    return Response.json({ ok: true, item: updated });
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : 'unknown error';
     return Response.json({ ok: false, error: message }, { status: 500 });

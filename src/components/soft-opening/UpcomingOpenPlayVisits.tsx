@@ -3,7 +3,7 @@ import { SHARED_PARTY_NOTICE } from '@/lib/open-play-reservations';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { isLastOpenPlayArrival, lastOpenPlayArrivalNotice, getOpenPlayBookingNotice } from '@/lib/open-play-reservations';
-import { overlapsPrivateParty, privatePartyClosingToConfirm } from '@/lib/private-party-open-play';
+import { overlapsPrivateParty, privatePartyClosingToConfirm, privatePartyDayForSlot } from '@/lib/private-party-open-play';
 import type { SoftOpeningData } from './SoftOpeningReservation';
 import styles from './soft-opening.module.css';
 
@@ -36,7 +36,7 @@ export default function UpcomingOpenPlayVisits({ data: provided, onRefresh, onPa
   const edit = reservations.find(row => row.id === editing);
   const selected = data?.slots?.find(slot => slot.id === slotId);
   const privateClosing = selected ? privatePartyClosingToConfirm(selected, data?.private_party_days ?? []) : null;
-  const privateDay = data?.private_party_days?.find(row => selected && row.date === day(selected.starts_at));
+  const privateDay = selected ? privatePartyDayForSlot(selected, data?.private_party_days ?? []) : undefined;
   const needsAcknowledgment = Boolean(privateClosing || (selected && (!privateDay || privateDay.reopens_at) && isLastOpenPlayArrival(selected)));
   useEffect(() => { setAcknowledged(false); setPartyConfirmed(false); }, [slotId, privateClosing, selected?.has_shared_party]);
   useEffect(() => {

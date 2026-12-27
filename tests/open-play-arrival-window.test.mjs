@@ -124,3 +124,16 @@ test('holiday final arrivals show the actual closing time and require the checkb
     assert.equal(nodes(tree).find(n=>n.type==='button'&&n.props.type==='submit').props.disabled,true);
   }
 });
+
+test('morning private 9–10am arrival requires explicit acknowledgment of the 11am departure for members and guests', () => {
+ const privacy=loadModule('src/lib/private-party-open-play.ts',{'@/lib/party-config':loadModule('src/lib/party-config.ts')});
+ for(const member of [false,true]) {
+  const h=reservationHarness({member});h.state[4]='2027-01-24';h.state[5]='morning';
+  h.state[0].slots=[{...late,id:'morning',starts_at:'2027-01-24T14:00:00Z',ends_at:'2027-01-24T15:00:00Z',capacity_children:10,remaining_children:10}];
+  h.state[0].private_party_days=[privacy.privatePartyWindow('2027-01-24T15:00:00Z')];
+  const tree=h.render();const html=renderToStaticMarkup(tree);
+  assert.match(html,/11:00 AM/);assert.match(html,/Does this shorter visit work for your family/);
+  assert.match(html,/finishing our visit by 11:00 AM works for us/);
+  assert.equal(nodes(tree).find(n=>n.type==='button'&&n.props.type==='submit').props.disabled,true);
+ }
+});

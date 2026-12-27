@@ -4,8 +4,9 @@ import React from 'react';
 import { loadModule } from './helpers/class-preregistration-harness.mjs';
 
 const schedule = loadModule('src/lib/open-play-reservations.ts');
+const privacy = loadModule('src/lib/private-party-open-play.ts', {'@/lib/party-config': loadModule('src/lib/party-config.ts')});
 const slotId = '10000000-0000-4000-8000-000000000001';
-function harness({ startsAt = '2026-11-14T14:00:00Z', endsAt = new Date(Date.parse(startsAt) + 3600000).toISOString(), partyBase = null, user = { id: 'new-user', email: 'new@example.test' } } = {}) {
+function harness({ startsAt = '2026-11-14T14:00:00Z', endsAt = new Date(Date.parse(startsAt) + 3600000).toISOString(), partyBase = null, privateDays = [], user = { id: 'new-user', email: 'new@example.test' } } = {}) {
   const filters = [], writes = [], background = [];
   const admin = { from(table) {
     let inserted;
@@ -29,7 +30,7 @@ function harness({ startsAt = '2026-11-14T14:00:00Z', endsAt = new Date(Date.par
     '@/lib/soft-opening-pricing': { softOpeningAmount: () => 1600 },
     '@/lib/admin-notifications': { sendOpenPlayReservationNotification: async () => ({ ok: true }) },
     '@/lib/open-play-confirmation': { sendOpenPlayConfirmation: async () => ({ ok: true }) },
-    '@/lib/private-party-open-play': { readPrivatePartyDays: async () => [], overlapsPrivateParty: () => false, privatePartyClosingToConfirm: () => null },
+    '@/lib/private-party-open-play': { ...privacy, readPrivatePartyDays: async () => privateDays },
     '@/lib/party-config': loadModule('src/lib/party-config.ts'),
     '@/lib/logger': { logger: { error() {}, warn() {} } },
   }, { Intl, Date: class extends Date { static now() { return Date.parse('2026-11-11T20:00:00Z'); } } });
@@ -139,4 +140,15 @@ test('slot pagination includes late December beyond the database row limit and f
   assert.deepEqual(ranges, [[1000,1999]]);
   query.range = async () => ({ data: null, error: { message: 'unavailable' } });
   assert.equal((await schedule.loadAllOpenPlaySlots(query)).error.message, 'unavailable');
+});
+
+test('morning private last arrival requires the exact 11am acknowledgment before any booking write', async () => {
+ const block=privacy.privatePartyWindow('2027-01-24T15:00:00Z');
+ for(const agreement of [undefined,'2027-01-24T17:00:00.000Z',block.starts_at]) {
+  const h=harness({startsAt:'2027-01-24T14:00:00Z',privateDays:[block]});
+  const r=await h.route.POST({json:async()=>({slot_id:slotId,children:[{id:'child'}],payment_choice:'counter',private_closing_confirmed_at:agreement})});
+  assert.equal(r.status,agreement===block.starts_at?200:409);
+  assert.equal(h.writes.length,agreement===block.starts_at?1:0);
+  await Promise.all(h.background);
+ }
 });

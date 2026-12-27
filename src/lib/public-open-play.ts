@@ -1,9 +1,9 @@
 import { loadAllOpenPlaySlots } from '@/lib/open-play-reservations';
-import { readPrivatePartyDays, overlapsPrivateParty } from '@/lib/private-party-open-play';
+import { readPrivatePartyDays, overlapsPrivateParty, privatePartyDayForSlot } from '@/lib/private-party-open-play';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { PUBLIC_OPEN_PLAY_START, SOFT_OPENING_END, isOpenPlayArrivalAvailable, getOpenPlayBookingNotice } from '@/lib/open-play-reservations';
 
-export type PublicOpenPlaySlot = { id: string; starts_at: string; ends_at: string; remaining_children: number; capacity_children: number; is_closed: boolean; is_full: boolean; is_private_party_blocked: boolean; closing_at: string | null; has_shared_party?: boolean; booking_notice?: string };
+export type PublicOpenPlaySlot = { id: string; starts_at: string; ends_at: string; remaining_children: number; capacity_children: number; is_closed: boolean; is_full: boolean; is_private_party_blocked: boolean; closing_at: string | null; reopens_at?: string; has_shared_party?: boolean; booking_notice?: string };
 
 // Public output contains availability only. Family contacts, notes and bookings stay private.
 const dayFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -26,18 +26,18 @@ export async function loadPublicOpenPlaySlots(admin: SupabaseClient): Promise<Pu
     }
     if ((reservations.data?.length ?? 0) < 500) break;
   }
-  const privateByDate = new Map(privateDays.map(day => [day.date, day]));
   return slots.data.filter(isOpenPlayArrivalAvailable).map(slot => {
     const used = occupancy.get(slot.id) ?? { children: 0, total: 0 };
     const remaining = Math.max(0, slot.capacity_children - used.children);
-    const privateDay = privateByDate.get(dayFormatter.format(new Date(slot.starts_at)));
-    const morningBlock = privateDay?.reopens_at;
+    const privateDay = privatePartyDayForSlot(slot, privateDays);
+    const morningBlock = privateDays.find(day => day.morning && day.date === dayFormatter.format(new Date(slot.starts_at)));
     const blocked = overlapsPrivateParty(slot, privateDay ? [privateDay] : []);
-    const notice = getOpenPlayBookingNotice(slot.notes) || (morningBlock ? 'Open Play opens at 2 PM on January 24 after a private morning party.' : null);
+    const notice = getOpenPlayBookingNotice(slot.notes) || (morningBlock ? 'Morning private party: Open Play arrivals are 9–10 AM only, up to 10 children. All Open Play guests must leave by 11 AM. Does this shorter visit work for your family? Open Play resumes at 1 PM.' : null);
     return { id: slot.id, starts_at: slot.starts_at, ends_at: slot.ends_at, remaining_children: remaining, capacity_children: slot.capacity_children,
       has_shared_party: slot.party_base_capacity_children != null,
       ...(notice ? { booking_notice: notice } : {}),
       is_closed: slot.status === 'closed' || blocked, is_private_party_blocked: blocked,
-      closing_at: privateDay && !privateDay.reopens_at ? privateDay.starts_at : null, is_full: remaining === 0 || (slot.capacity_total != null && used.total >= slot.capacity_total) };
+      ...(privateDay?.reopens_at ? { reopens_at: privateDay.reopens_at } : {}),
+      closing_at: privateDay?.starts_at ?? null, is_full: remaining === 0 || (slot.capacity_total != null && used.total >= slot.capacity_total) };
   });
 }
