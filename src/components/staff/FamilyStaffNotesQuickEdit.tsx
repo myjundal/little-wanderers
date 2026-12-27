@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import FamilyStaffNotes from './FamilyStaffNotes';
 import styles from './family-card-menu.module.css';
@@ -25,6 +26,7 @@ export default function FamilyStaffNotesQuickEdit({ familyId, familyName, onSave
         <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" /></svg>
       </button>
       {menuOpen && <div className={styles.actions} aria-label={`${familyName} actions`}>
+        <Link href={`/staff/families/${familyId}`} prefetch={false} onClick={() => setMenuOpen(false)}>Open family info</Link>
         {onCheckoutWithoutTime && <button type="button" disabled={checkoutDisabled} onClick={() => { setMenuOpen(false); onCheckoutWithoutTime(); }}>Check out without recording time</button>}
         <button type="button" onClick={() => { setMenuOpen(false); setOpen(true); }}>Edit flags &amp; notes</button>
       </div>}
