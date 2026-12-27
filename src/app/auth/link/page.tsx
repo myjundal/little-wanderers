@@ -2,6 +2,7 @@
 
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useEffect, useState } from 'react';
+import { authEmailContext } from '@/lib/auth-redirect';
 import { persistBrowserSession } from '@/lib/browser-session';
 import { createBrowserSupabaseClient } from '@/lib/supabase/browser';
 
@@ -12,8 +13,9 @@ export default function AuthLinkPage() {
 function AuthLinkContent() {
   const searchParams = useSearchParams();
   const hasAuthToken = searchParams.has('code') || searchParams.has('token_hash');
-  const continuingMembership = searchParams.get('mode') === 'continue';
-  const loginParams = new URLSearchParams({ next: searchParams.get('next') || '/landing' });
+  const context = authEmailContext(searchParams, typeof window === 'undefined' ? 'https://www.thelittlewanderers.com' : window.location.origin);
+  const continuingMembership = context.mode === 'continue';
+  const loginParams = new URLSearchParams({ next: context.next });
   if (continuingMembership) loginParams.set('mode', 'continue');
   const loginHref = `/login?${loginParams}`;
   const [opening, setOpening] = useState(false);
@@ -37,11 +39,11 @@ function AuthLinkContent() {
       const {
         data: { session },
       } = await supabase.auth.getSession();
-      if (session) { await persistBrowserSession(); window.location.replace(`/auth/finish?next=${encodeURIComponent(searchParams.get('next') || '/landing')}`); }
+      if (session) { await persistBrowserSession(); window.location.replace(`/auth/finish?next=${encodeURIComponent(context.next)}`); }
     };
 
     void checkSession().catch(() => setSessionError('Your sign-in could not be saved. Enable cookies for this site, then request a fresh login link.'));
-  }, [hasAuthToken, searchParams]);
+  }, [hasAuthToken, searchParams, context.next]);
 
   function finishSignIn() {
     if (opening) return;
@@ -59,7 +61,17 @@ function AuthLinkContent() {
           {continuingMembership ? 'Tap once to continue your membership.' : 'Tap once to open My Little Wanderers.'}
         </p>
         {sessionError && <p role="alert">{sessionError}</p>}
-        {hasAuthToken ? (
+        {searchParams.has('token_hash') ? (
+          <form action="/auth/callback" method="post" onSubmit={() => setOpening(true)}>
+            <input type="hidden" name="token_hash" value={searchParams.get('token_hash') ?? ''} />
+            <input type="hidden" name="type" value={searchParams.get('type') || 'email'} />
+            <input type="hidden" name="next" value={context.next} />
+            {context.mode && <input type="hidden" name="mode" value={context.mode} />}
+            <button type="submit" disabled={opening} style={{ width: '100%', padding: '12px 16px', borderRadius: 12, background: '#5f3da4', color: '#fff', fontWeight: 800, border: 'none' }}>
+              {opening ? 'Opening...' : continuingMembership ? 'Continue to membership' : 'Join/Login to My Little Wanderers'}
+            </button>
+          </form>
+        ) : hasAuthToken ? (
           <button
             type="button"
             onClick={finishSignIn}

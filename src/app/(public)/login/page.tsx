@@ -57,16 +57,8 @@ function getSafeNextPath() {
 }
 
 function getEmailRedirectTo(mode: JourneyMode) {
-  const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.replace(/\/$/, '');
-  const configuredIsLocal = configuredSiteUrl?.includes('localhost') || configuredSiteUrl?.includes('127.0.0.1');
   const currentIsLocal = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-  const origin = mode === 'continue' && !currentIsLocal
-    ? window.location.origin
-    : configuredSiteUrl && !configuredIsLocal
-    ? configuredSiteUrl
-    : currentIsLocal
-      ? PRODUCTION_SITE_URL
-      : window.location.origin;
+  const origin = currentIsLocal ? PRODUCTION_SITE_URL : window.location.origin;
   const url = new URL('/auth/link', origin);
   url.searchParams.set('mode', mode);
   url.searchParams.set('next', getSafeNextPath());
