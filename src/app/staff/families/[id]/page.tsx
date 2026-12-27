@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import AvailabilityCalendar, { type CalendarSlot } from '@/components/calendar/AvailabilityCalendar';
+import FamilyVisitHistory, { type FamilyVisit } from '@/components/staff/FamilyVisitHistory';
 import FamilyOpenPlayBooking from '@/components/staff/FamilyOpenPlayBooking';
 import StaffToolNav from '@/components/staff/StaffToolNav';
 import FamilyWaiverLink from '@/components/staff/FamilyWaiverLink';
@@ -38,7 +39,8 @@ type FamilyDetail = {
   };
   upcoming_classes: Array<{ id: string; person_id: string; person_name: string; class: { id?: string; title: string; start_time: string } | null }>;
   upcoming_parties: Array<{ id: string; start_time: string; end_time: string; status: string }>;
-  visit_history: Array<{ id: string; person_id: string; person_name: string; checked_in_at: string }>;
+  visit_history: FamilyVisit[];
+  visit_history_error?: string | null;
 };
 
 type MemberForm = { id?: string; first_name: string; last_name: string; birthdate: string; role: 'adult' | 'child' };
@@ -406,6 +408,7 @@ export default function StaffFamilyDetailPage() {
       </section>
 
       </> : <section><h3>Family details</h3><p>Location: {item.household.city ?? '—'}, {item.household.state ?? '—'}</p>{[...item.guardians, ...item.children].map(person => <p key={person.id}>{person.first_name} {person.last_name} · {person.role}</p>)}</section>}
+      <FamilyVisitHistory visits={item.visit_history} error={item.visit_history_error} />
       <section style={{ marginTop: 16, border: '1px solid #eadfff', borderRadius: 16, padding: 20, background: '#fff' }}>
         <h3 style={{ marginTop: 0 }}>Admission</h3>
         <p>Select the visiting children and adults, record their check-in, and take one family payment in Square.</p>
@@ -501,8 +504,6 @@ export default function StaffFamilyDetailPage() {
         <h3>Upcoming parties</h3>
         {item.upcoming_parties.length === 0 ? <p>-</p> : item.upcoming_parties.map((p) => <p key={p.id}>{new Date(p.start_time).toLocaleString()} - {p.status}</p>)}
 
-        <h3>Visit history</h3>
-        {item.visit_history.length === 0 ? <p>-</p> : item.visit_history.map((v) => <p key={v.id}>{v.person_name}: {new Date(v.checked_in_at).toLocaleString()}</p>)}
       </section>
     </main>
   );
