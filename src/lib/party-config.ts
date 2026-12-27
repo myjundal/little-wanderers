@@ -31,6 +31,15 @@ function isDateOnly(value: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value);
 }
 
+const easternDateFormatter = new Intl.DateTimeFormat('en-US', {
+  timeZone: PARTY_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  hourCycle: 'h23',
+});
+
 function getEasternDateParts(value: Date | string) {
   if (typeof value === 'string' && isDateOnly(value)) {
     const [year, month, day] = value.split('-').map(Number);
@@ -38,14 +47,7 @@ function getEasternDateParts(value: Date | string) {
   }
 
   const date = value instanceof Date ? value : new Date(value);
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: PARTY_TIME_ZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    hourCycle: 'h23',
-  }).formatToParts(date);
+  const parts = easternDateFormatter.formatToParts(date);
 
   const getPart = (type: string) => Number(parts.find((part) => part.type === type)?.value ?? 0);
   return {

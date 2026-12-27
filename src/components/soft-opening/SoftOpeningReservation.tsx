@@ -69,7 +69,8 @@ export type SoftOpeningData = {
         memberships: Membership[];
     };
 };
-const dayKey = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso));
+const dayFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+const dayKey = (iso: string) => dayFormatter.format(new Date(iso));
 const hour = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
 const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 const dateLabel = (date: string) => !date ? 'Choose a date' : new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
@@ -121,7 +122,7 @@ export default function SoftOpeningReservation({ previewData, publicBooking = fa
         setBusy(true);
         void confirmPayment(id).catch(e => { setError(e.message); setBusy(false); });
     }, [preview, confirmPayment]);
-    const slots = (data?.slots ?? []).filter(s => dayKey(s.starts_at) >= earliestDate && dayKey(s.starts_at) === date);
+    const slots = date < earliestDate ? [] : (data?.slots ?? []).filter(s => dayKey(s.starts_at) === date);
     const privateDay = data?.private_party_days?.find(day => day.date === date);
     const lastArrival = slots.filter(slot => !slot.is_closed && !overlapsPrivateParty(slot, privateDay ? [privateDay] : [])).at(-1);
     const reservedSlotIds = new Set((data?.reservations ?? []).filter(r => r.status !== 'cancelled').map(r => r.slot_id ?? r.slot?.id));
