@@ -6,7 +6,7 @@ export const PUBLIC_OPEN_PLAY_START = `${PUBLIC_OPEN_PLAY_START_DATE}T00:00:00-0
 export const SOFT_OPENING_START_DATE = '2026-11-11';
 export const SOFT_OPENING_START = `${SOFT_OPENING_START_DATE}T00:00:00-05:00`;
 
-export const SOFT_OPENING_END = '2027-01-01T00:00:00-05:00';
+export const SOFT_OPENING_END = '2028-01-01T00:00:00-05:00';
 
 export function defaultOpenPlayCapacity(startsAt: string | Date) {
   const start = typeof startsAt === 'string' ? Date.parse(startsAt) : startsAt.getTime();
@@ -21,12 +21,42 @@ const arrivalParts = (iso: string) => {
   const value = (type: string) => parts.find(part => part.type === type)!.value;
   return { date: `${value('year')}-${value('month')}-${value('day')}`, minutes: Number(value('hour')) * 60 + Number(value('minute')) };
 };
+export function specialOpenPlayClosing(iso: string) {
+  const date = arrivalParts(iso).date;
+  return date === '2026-12-31' ? `${date}T16:00:00-05:00` : date === '2027-01-01' ? `${date}T14:00:00-05:00` : null;
+}
+export function openPlayClosingLabel(iso: string) {
+  const closing = specialOpenPlayClosing(iso);
+  return closing ? `${arrivalParts(closing).minutes / 60 - 12} PM` : '6 PM';
+}
+export function lastOpenPlayArrivalNotice(slot: { starts_at: string; ends_at: string }) {
+  if (!specialOpenPlayClosing(slot.starts_at)) return LAST_OPEN_PLAY_ARRIVAL_NOTICE;
+  return `We close at ${openPlayClosingLabel(slot.starts_at)} on this date. Your visit will be one hour or less depending on when you arrive. Does this shorter visit work for your family? Please confirm before reserving.`;
+}
+
+// The first request retains the normal query shape; subsequent pages avoid the database row limit.
+export async function loadAllOpenPlaySlots<T>(query: PromiseLike<{ data: T[] | null; error: { message: string } | null }> & { range(from: number, to: number): PromiseLike<{ data: T[] | null; error: { message: string } | null }> }) {
+  const first = await query;
+  if (first.error) return first;
+  const data = [...(first.data ?? [])];
+  for (let offset = 1000; data.length === offset; offset += 1000) {
+    const page = await query.range(offset, offset + 999);
+    if (page.error) return { data: null, error: page.error };
+    data.push(...(page.data ?? []));
+  }
+  return { data, error: null };
+}
+
 export function isOpenPlayArrivalAvailable(slot: { starts_at: string; ends_at: string }) {
   const start = arrivalParts(slot.starts_at), end = arrivalParts(slot.ends_at);
+  const closing = specialOpenPlayClosing(slot.starts_at);
+  if (closing) return start.date === end.date && end.minutes <= arrivalParts(closing).minutes && start.minutes < end.minutes;
   return start.date < '2026-11-16' || (start.minutes < 17 * 60 && end.date === start.date && end.minutes <= 17 * 60);
 }
 export function isLastOpenPlayArrival(slot: { starts_at: string; ends_at: string }) {
   const start = arrivalParts(slot.starts_at), end = arrivalParts(slot.ends_at);
+  const closing = specialOpenPlayClosing(slot.starts_at);
+  if (closing) return start.date === end.date && end.minutes === arrivalParts(closing).minutes && start.minutes === end.minutes - 60;
   return start.date >= '2026-11-16' && start.minutes === 16 * 60 && end.date === start.date && end.minutes === 17 * 60;
 }
 export const LAST_OPEN_PLAY_ARRIVAL_NOTICE = 'Arriving 4–5 PM? We close at 6 PM. You will have 1–2 hours to play, depending on when you arrive. Please confirm this works for your visit.';

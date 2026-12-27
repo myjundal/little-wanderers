@@ -110,3 +110,17 @@ test('private 2–3 PM selection asks about 4 PM closing for guests and members,
     assert.match(renderToStaticMarkup(h.render()),/New arrivals end at 3:00 PM; Open Play ends at 4:00 PM/);
   }
 });
+
+test('holiday final arrivals show the actual closing time and require the checkbox for members and guests', () => {
+  for (const member of [false, true]) for (const [start, label] of [['2026-12-31T20:00:00Z', '4 PM'], ['2027-01-01T18:00:00Z', '2 PM']]) {
+    const h = reservationHarness({ member });
+    h.state[0].slots = [{...late, id:'holiday', starts_at:start, ends_at:new Date(Date.parse(start)+3600000).toISOString()}];
+    h.state[4] = start.slice(0,10);
+    h.state[5] = 'holiday';
+    const tree = h.render();
+    const html = renderToStaticMarkup(tree);
+    assert.match(html, new RegExp(`Yes, I understand that we close at ${label}`));
+    assert.match(html, /Does this shorter visit work for your family/);
+    assert.equal(nodes(tree).find(n=>n.type==='button'&&n.props.type==='submit').props.disabled,true);
+  }
+});

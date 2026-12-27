@@ -107,3 +107,36 @@ test('party reservations reject missing or wrong-slot agreement and persist acce
     else { assert.equal((await response.json()).code, 'shared_party_confirmation'); assert.equal(h.writes.length, 0); }
   }
 });
+
+test('2027 bookings remain open through December 31 and stop at the 2028 boundary', async () => {
+  assert.equal(schedule.SOFT_OPENING_END, '2028-01-01T00:00:00-05:00');
+  for (const [startsAt, expected] of [['2027-12-31T15:00:00Z', 200], ['2028-01-01T15:00:00Z', 409]]) {
+    const h = harness({ startsAt });
+    const response = await h.route.POST({ json: async () => ({ slot_id: slotId, booking_source: 'public', children: [{ id: 'child' }], payment_choice: 'counter' }) });
+    assert.equal(response.status, expected);
+    await Promise.all(h.background);
+  }
+});
+test('holiday final arrivals require agreement and save the actual closing time', async () => {
+  for (const startsAt of ['2026-12-31T20:00:00Z', '2027-01-01T18:00:00Z']) {
+    for (const agreement of [undefined, 'other', slotId]) {
+      const h = harness({ startsAt });
+      const response = await h.route.POST({ json: async () => ({ slot_id: slotId, children: [{ id: 'child' }], payment_choice: 'counter', special_closing_confirmed_slot: agreement }) });
+      assert.equal(response.status, agreement === slotId ? 200 : 409);
+      if (agreement === slotId) assert.match(h.writes[0].notes, /Early closing acknowledged/);
+      else assert.equal(h.writes.length, 0);
+      await Promise.all(h.background);
+    }
+  }
+});
+test('slot pagination includes late December beyond the database row limit and fails closed on page errors', async () => {
+  const first = Array.from({ length: 1000 }, (_, id) => ({ id }));
+  const ranges = [];
+  const query = { then(resolve) { resolve({ data: first, error: null }); }, range(from, to) { ranges.push([from,to]); return Promise.resolve({ data: [{ id: 'dec31' }], error: null }); } };
+  const result = await schedule.loadAllOpenPlaySlots(query);
+  assert.equal(result.data.length, 1001);
+  assert.equal(result.data.at(-1).id, 'dec31');
+  assert.deepEqual(ranges, [[1000,1999]]);
+  query.range = async () => ({ data: null, error: { message: 'unavailable' } });
+  assert.equal((await schedule.loadAllOpenPlaySlots(query)).error.message, 'unavailable');
+});

@@ -1,3 +1,4 @@
+import { loadAllOpenPlaySlots } from '@/lib/open-play-reservations';
 import { readPrivatePartyDays, overlapsPrivateParty } from '@/lib/private-party-open-play';
 import { getWaiverStatus, WAIVER_STATUS_SELECT } from '@/lib/waivers';
 import { requireStaffContext, requireOwnerContext } from '@/lib/authz';
@@ -72,12 +73,12 @@ export async function GET() {
 
   try {
     const [slotsRes, reservationsRes] = await Promise.all([
-      context.admin
+      loadAllOpenPlaySlots(context.admin
         .from('open_play_reservation_slots')
         .select(OPEN_PLAY_SLOT_SELECT)
         .eq('is_soft_opening', true)
         .gte('starts_at', SOFT_OPENING_START)
-        .order('starts_at', { ascending: true }),
+        .order('starts_at', { ascending: true })),
       context.admin
         .from('open_play_reservations')
         .select(`${OPEN_PLAY_RESERVATION_SELECT}, slot:open_play_reservation_slots(${OPEN_PLAY_SLOT_SELECT})`)

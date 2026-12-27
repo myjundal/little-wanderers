@@ -1,3 +1,4 @@
+import { loadAllOpenPlaySlots } from '@/lib/open-play-reservations';
 import { readPrivatePartyDays, overlapsPrivateParty } from '@/lib/private-party-open-play';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { PUBLIC_OPEN_PLAY_START, SOFT_OPENING_END, isOpenPlayArrivalAvailable, getOpenPlayBookingNotice } from '@/lib/open-play-reservations';
@@ -6,9 +7,9 @@ export type PublicOpenPlaySlot = { id: string; starts_at: string; ends_at: strin
 
 // Public output contains availability only. Family contacts, notes and bookings stay private.
 export async function loadPublicOpenPlaySlots(admin: SupabaseClient): Promise<PublicOpenPlaySlot[]> {
-  const slots = await admin.from('open_play_reservation_slots').select('id,starts_at,ends_at,status,capacity_children,capacity_total,notes,party_base_capacity_children')
+  const slots = await loadAllOpenPlaySlots(admin.from('open_play_reservation_slots').select('id,starts_at,ends_at,status,capacity_children,capacity_total,notes,party_base_capacity_children')
     .eq('is_soft_opening', true).neq('status', 'hidden').gte('starts_at', PUBLIC_OPEN_PLAY_START)
-    .lt('starts_at', SOFT_OPENING_END).gt('ends_at', new Date().toISOString()).order('starts_at');
+    .lt('starts_at', SOFT_OPENING_END).gt('ends_at', new Date().toISOString()).order('starts_at'));
   if (slots.error) throw new Error('Unable to load arrival windows.');
   if (!slots.data?.length) return [];
   const privateDays = await readPrivatePartyDays(admin, slots.data);

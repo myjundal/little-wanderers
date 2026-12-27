@@ -64,7 +64,7 @@ type SlotActionInput = {
 
 type UpdateScope = 'window' | 'day' | 'week' | 'range' | 'timeRange';
 
-const SOFT_OPENING_END_DATE = '2026-12-31';
+const SOFT_OPENING_END_DATE = '2027-12-31';
 
 function ymd(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;

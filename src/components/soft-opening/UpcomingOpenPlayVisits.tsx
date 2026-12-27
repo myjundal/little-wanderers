@@ -2,7 +2,7 @@
 import { SHARED_PARTY_NOTICE } from '@/lib/open-play-reservations';
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { isLastOpenPlayArrival, LAST_OPEN_PLAY_ARRIVAL_NOTICE, getOpenPlayBookingNotice } from '@/lib/open-play-reservations';
+import { isLastOpenPlayArrival, lastOpenPlayArrivalNotice, getOpenPlayBookingNotice } from '@/lib/open-play-reservations';
 import { overlapsPrivateParty, privatePartyClosingToConfirm } from '@/lib/private-party-open-play';
 import type { SoftOpeningData } from './SoftOpeningReservation';
 import styles from './soft-opening.module.css';
@@ -70,7 +70,7 @@ export default function UpcomingOpenPlayVisits({ data: provided, onRefresh, onPa
       <p>ARRIVAL WINDOW: {hour(row.slot!.starts_at)}–{hour(row.slot!.ends_at)} Eastern · {row.child_count} child{row.child_count === 1 ? '' : 'ren'} · {row.adult_count} adult{row.adult_count === 1 ? '' : 's'}</p>
       <p><strong>UNLIMITED STAY until closing.</strong></p>
       {data?.private_party_days?.filter(d => d.date === day(row.slot!.starts_at) && (!d.reopens_at || overlapsPrivateParty(row.slot!, [d]))).map(d => <p className={styles.closingNotice} key={d.date}>{overlapsPrivateParty(row.slot!, [d]) ? 'Your arrival window overlaps a private-party closure. Please choose another time below.' : `Open Play closes at ${hour(d.starts_at)} for a private party.`}</p>)}
-      {!data?.private_party_days?.some(d => !d.reopens_at && d.date === day(row.slot!.starts_at)) && isLastOpenPlayArrival(row.slot!) && <p>Your arrival window is 4–5 PM. We close at 6 PM.</p>}
+      {!data?.private_party_days?.some(d => !d.reopens_at && d.date === day(row.slot!.starts_at)) && isLastOpenPlayArrival(row.slot!) && <p>{lastOpenPlayArrivalNotice(row.slot!)}</p>}
       <p>{row.payment_status === 'paid' ? 'Paid online' : row.payment_status === 'covered' ? 'Admission included' : row.payment_status === 'review' ? 'Payment under review — please contact us before paying again.' : `$${(row.amount_cents / 100).toFixed(2)} · ${row.payment_choice === 'now' ? 'Online payment pending' : 'Pay at the counter'}`}</p>
       <div className={styles.actions}>
         {Date.parse(row.slot!.starts_at) > Date.now() && <button type="button" disabled={busy} onClick={() => { setEditing(row.id); setDate(day(row.slot!.starts_at)); setSlotId(''); setError(''); setSuccess(''); }}>Change reservation</button>}
@@ -89,7 +89,7 @@ export default function UpcomingOpenPlayVisits({ data: provided, onRefresh, onPa
         {selected && getOpenPlayBookingNotice(selected.notes) && <p className={styles.closingNotice}>{getOpenPlayBookingNotice(selected.notes)}</p>}
         {selected && privateDay && <p>Open Play closes at {hour(privateDay.starts_at)} for a private party.</p>}
         {selected?.has_shared_party && <div className={styles.closingNotice}><p>{SHARED_PARTY_NOTICE}</p><label className={styles.check}><input type="checkbox" required checked={partyConfirmed} onChange={event => setPartyConfirmed(event.target.checked)} />Yes, sharing the play space with birthday party guests works for our family.</label></div>}
-        {needsAcknowledgment && <label className={styles.check}><input type="checkbox" required checked={acknowledged} onChange={event => setAcknowledged(event.target.checked)}/>{privateClosing ? `Yes, finishing our visit by ${hour(privateClosing)} works for us.` : LAST_OPEN_PLAY_ARRIVAL_NOTICE}</label>}
+        {needsAcknowledgment && <label className={styles.check}><input type="checkbox" required checked={acknowledged} onChange={event => setAcknowledged(event.target.checked)}/>{privateClosing ? `Yes, finishing our visit by ${hour(privateClosing)} works for us.` : lastOpenPlayArrivalNotice(selected!)}</label>}
         {row.payment_choice !== 'now' && row.payment_status !== 'paid' && <p>Your admission total will reflect your children’s ages and membership coverage on the new date.</p>}
         <div className={styles.actions}><button type="submit" disabled={busy || !selected || (selected.has_shared_party && !partyConfirmed) || (needsAcknowledgment && !acknowledged)}>{busy ? 'Saving…' : 'Save new date & time'}</button><button type="button" disabled={busy} onClick={() => setEditing('')}>Keep current visit</button></div>
       </form>}
