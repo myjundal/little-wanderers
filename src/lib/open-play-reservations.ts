@@ -16,8 +16,9 @@ export function defaultOpenPlayCapacity(startsAt: string | Date) {
 }
 
 // Arrival reservations end at 5 PM Eastern from November 16; play continues until closing.
+const arrivalFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const arrivalParts = (iso: string) => {
-  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(iso));
+  const parts = arrivalFormatter.formatToParts(new Date(iso));
   const value = (type: string) => parts.find(part => part.type === type)!.value;
   return { date: `${value('year')}-${value('month')}-${value('day')}`, minutes: Number(value('hour')) * 60 + Number(value('minute')) };
 };

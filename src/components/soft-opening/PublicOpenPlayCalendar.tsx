@@ -5,7 +5,8 @@ import { isLastOpenPlayArrival, lastOpenPlayArrivalNotice, specialOpenPlayClosin
 import { useState } from 'react';
 import type { PublicOpenPlaySlot } from '@/lib/public-open-play';
 import styles from './public-open-play.module.css';
-const dayKey = (iso: string) => new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+const dayFormatter = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' });
+const dayKey = (iso: string) => dayFormatter.format(new Date(iso));
 const dateLabel = (date: string) => new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'long', month: 'long', day: 'numeric' });
 const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: new Date(iso).getUTCMinutes() === 0 ? undefined : '2-digit' });
 export default function PublicOpenPlayCalendar({ slots, unavailable = false, onRetry }: { slots: PublicOpenPlaySlot[]; unavailable?: boolean; onRetry?: () => void }) {
@@ -16,7 +17,13 @@ export default function PublicOpenPlayCalendar({ slots, unavailable = false, onR
   const start = new Date(`${month}-01T12:00:00Z`);
   const days = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate();
   const label = start.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' });
-  const currentSlots = slots.filter(slot => dayKey(slot.starts_at) === date);
+  const slotsByDay = new Map<string, PublicOpenPlaySlot[]>();
+  for (const slot of slots) {
+    const key = dayKey(slot.starts_at);
+    const windows = slotsByDay.get(key);
+    if (windows) windows.push(slot); else slotsByDay.set(key, [slot]);
+  }
+  const currentSlots = slotsByDay.get(date) ?? [];
   const specialClosing = currentSlots[0] && specialOpenPlayClosing(currentSlots[0].starts_at);
   const privateClosing = currentSlots.find(slot => slot.closing_at)?.closing_at;
   const lastArrival = currentSlots.filter(slot => !slot.is_closed).at(-1);
@@ -32,7 +39,7 @@ export default function PublicOpenPlayCalendar({ slots, unavailable = false, onR
       <div className={styles.weekdays} aria-hidden="true">{['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(day => <span key={day}>{day}</span>)}</div>
       <div className={styles.days}>{Array.from({ length: start.getUTCDay() }, (_, i) => <span key={`blank-${i}`} />)}{Array.from({ length: days }, (_, i) => {
         const key = `${month}-${String(i + 1).padStart(2, '0')}`;
-        const windows = slots.filter(slot => dayKey(slot.starts_at) === key && !slot.is_closed && !slot.is_full);
+        const windows = (slotsByDay.get(key) ?? []).filter(slot => !slot.is_closed && !slot.is_full);
         return <button type="button" key={key} disabled={!windows.length} className={date === key ? styles.selected : ''} aria-pressed={date === key} aria-label={`${dateLabel(key)}, ${windows.length ? 'arrival windows available' : 'no availability'}`} onClick={() => { setDate(key); setSelectedId(''); }}>{i + 1}<span aria-hidden="true">{windows.length ? '•' : ''}</span></button>;
       })}</div><p className={styles.small}>Choose an available date. All times are Eastern.</p>
     </div>

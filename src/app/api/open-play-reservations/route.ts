@@ -114,7 +114,7 @@ export async function GET(req: Request) {
         const { data: occupancyRows, error: occupancyError } = await context.admin
           .from('open_play_reservations')
           .select('slot_id,child_count,adult_count,status,slot:open_play_reservation_slots!inner(starts_at)')
-          .gte('slot.starts_at', start).lt('slot.starts_at', SOFT_OPENING_END)
+          .gte('slot.starts_at', slotsRes.data![0].starts_at).lt('slot.starts_at', SOFT_OPENING_END)
           .neq('status', 'cancelled').order('id').range(offset, offset + 499);
 
         if (occupancyError) throw new Error(occupancyError.message);
@@ -138,6 +138,7 @@ export async function GET(req: Request) {
       const remainingChildren = Math.max(0, capacityChildren - occupancy.children);
       const remainingTotal = capacityTotal == null ? null : Math.max(0, capacityTotal - occupancy.total);
 
+      const blocked = overlapsPrivateParty(slot, privatePartyDays);
       return {
         ...slot,
         has_shared_party: slot.party_base_capacity_children != null,
@@ -145,8 +146,8 @@ export async function GET(req: Request) {
         occupancy,
         remaining_children: remainingChildren,
         remaining_total: remainingTotal,
-        is_closed: slot.status === 'closed' || overlapsPrivateParty(slot, privatePartyDays),
-        is_private_party_blocked: overlapsPrivateParty(slot, privatePartyDays),
+        is_closed: slot.status === 'closed' || blocked,
+        is_private_party_blocked: blocked,
         is_full: remainingChildren <= 0 || (remainingTotal != null && remainingTotal <= 0),
       };
     });
