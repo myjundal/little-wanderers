@@ -23,7 +23,7 @@ test('email-preview GETs never consume a sign-in token or create a session',asyn
  const r=await h.post();assert.equal(r.status,303);assert.equal(h.verifications,1);assert.match(r.headers.get('set-cookie'),/test-session=verified/);assert.equal(r.headers.get('location'),origin+'/landing/open-play?slot=arrival');assert.equal(r.headers.get('referrer-policy'),'no-referrer');
 });
 test('cross-site and malformed sign-in submissions never reach token verification',async()=>{
- const h=harness();assert.equal((await h.post({},'https://evil.test')).status,403);for(const extra of [{token_hash:''},{type:'invalid'},{token_hash:'x'.repeat(9000)}])assert.equal((await h.post(extra)).status,400);assert.equal(h.clients,0);
+ const h=harness();for(const requestOrigin of ['https://evil.test','null',''])assert.equal((await h.post({},requestOrigin)).status,403);for(const extra of [{token_hash:''},{type:'invalid'},{token_hash:'x'.repeat(9000)}])assert.equal((await h.post(extra)).status,400);assert.equal(h.clients,0);
 });
 test('expired tokens remain rejected and preserve the booking or membership return path',async()=>{
  const h=harness({expired:true});const r=await h.post({mode:'continue',next:'/general-founding'});assert.equal(r.status,303);const u=new URL(r.headers.get('location'));assert.equal(u.pathname,'/login');assert.equal(u.searchParams.get('next'),'/general-founding');assert.equal(u.searchParams.get('mode'),'continue');assert.match(u.searchParams.get('error'),/expired/);assert(!r.headers.has('set-cookie'));
@@ -42,4 +42,9 @@ test('the email landing page requires a human form submission and does not initi
 });
 test('signup and repeat-login templates send the token to the application confirmation page',()=>{
  for(const name of ['confirmation','magic_link']){const html=fs.readFileSync(`supabase/templates/${name}.html`,'utf8');assert.match(html,/\.SiteURL }}\/auth\/link\?token_hash=/);assert.match(html,/\.TokenHash/);assert.match(html,/\.RedirectTo \| urlquery/);assert.doesNotMatch(html,/ConfirmationURL|auth\/v1\/verify/)}
+});
+test('the confirmation document preserves the native form POST origin without sharing token URLs',()=>{
+ const layout=loadModule('src/app/auth/link/layout.tsx', {react:React});
+ assert.equal(layout.metadata.referrer,'strict-origin');
+ assert.deepEqual({...layout.metadata.robots},{index:false,follow:false});
 });
