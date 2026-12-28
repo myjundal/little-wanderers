@@ -27,7 +27,8 @@ and source coverage. `latest_validation` is a new observation, not a newer
 immutable report, reconciled close, approved target or financial transaction.
 Legacy entries receive a content hash on the next actual publication; historical
 entries are not retroactively rewritten or deleted. This does not stop source
-reads or report calculations. The canonical index retains its complete history.
+reads or report calculations. The canonical index routes to its complete verified
+history catalogs while retaining a bounded recent cache; see REPORT_STORAGE.md.
 
 `scripts/ceo/compact-report-input.mjs` is an offline utility. With just an index
 path it prints a compact current projection and history count. With an exact
@@ -44,9 +45,8 @@ node scripts/ceo/compact-report-input.mjs /private/index.json Financial_Performa
 
 ## Next steps requiring separate implementation/release review
 
-1. Publish a small current manifest separately, retaining immutable historical
-   manifests and exact-period lookup. Do not remove history from the current
-   production contract until all readers migrate and rollback is demonstrated.
+1. Measure the deployed bounded manifest/history-catalog protocol described in
+   REPORT_STORAGE.md; retain exact-period lookup and complete historical evidence.
 2. Materialize deterministic report inputs once per source/config revision.
    Share an invocation's source snapshot across report calculations. Preserve
    correction windows, deletions, late refunds, retries and incomplete reads.
