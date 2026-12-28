@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import AvailabilityCalendar, { type CalendarSlot } from '@/components/calendar/AvailabilityCalendar';
-import FamilyVisitHistory, { type FamilyVisit } from '@/components/staff/FamilyVisitHistory';
+import FamilyVisitHistory, { type FamilyVisit, type FamilyReservation } from '@/components/staff/FamilyVisitHistory';
 import FamilyOpenPlayBooking from '@/components/staff/FamilyOpenPlayBooking';
 import StaffToolNav from '@/components/staff/StaffToolNav';
 import FamilyWaiverLink from '@/components/staff/FamilyWaiverLink';
@@ -41,6 +41,9 @@ type FamilyDetail = {
   upcoming_parties: Array<{ id: string; start_time: string; end_time: string; status: string }>;
   visit_history: FamilyVisit[];
   visit_history_error?: string | null;
+  visit_departures_error?: string | null;
+  open_play_reservations?: FamilyReservation[];
+  open_play_reservations_error?: string | null;
 };
 
 type MemberForm = { id?: string; first_name: string; last_name: string; birthdate: string; role: 'adult' | 'child' };
@@ -408,7 +411,8 @@ export default function StaffFamilyDetailPage() {
       </section>
 
       </> : <section><h3>Family details</h3><p>Location: {item.household.city ?? '—'}, {item.household.state ?? '—'}</p>{[...item.guardians, ...item.children].map(person => <p key={person.id}>{person.first_name} {person.last_name} · {person.role}</p>)}</section>}
-      <FamilyVisitHistory visits={item.visit_history} error={item.visit_history_error} />
+      <FamilyVisitHistory visits={item.visit_history} reservations={item.open_play_reservations}
+        error={item.visit_history_error} departureError={item.visit_departures_error} reservationError={item.open_play_reservations_error} />
       <section style={{ marginTop: 16, border: '1px solid #eadfff', borderRadius: 16, padding: 20, background: '#fff' }}>
         <h3 style={{ marginTop: 0 }}>Admission</h3>
         <p>Select the visiting children and adults, record their check-in, and take one family payment in Square.</p>
@@ -496,7 +500,7 @@ export default function StaffFamilyDetailPage() {
         </div>
       </section>
 
-      <FamilyOpenPlayBooking familyId={familyId} canManage={canEdit} />
+      {canEdit && <FamilyOpenPlayBooking familyId={familyId} canManage={canEdit} onReserved={load} />}
       <section style={{ marginTop: 16 }}>
         <h3>Upcoming classes</h3>
         {item.upcoming_classes.length === 0 ? <p>-</p> : item.upcoming_classes.map((c) => <p key={c.id}>{c.person_name}: {c.class?.title} ({c.class?.start_time ? new Date(c.class.start_time).toLocaleString() : '-'})</p>)}
