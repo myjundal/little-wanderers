@@ -1,4 +1,4 @@
-import { getAdmissionCheckouts } from '@/lib/admission-checkout';
+import { loadFamilyHistory } from '@/lib/family-history-data';
 import { requireStaffContext } from '@/lib/authz';
 import { getWaiverStatus, WAIVER_STATUS_SELECT } from '@/lib/waivers';
 
@@ -58,26 +58,7 @@ export async function GET(_: Request, { params: pendingParams }: Params) {
 
   const upcomingParties = (parties ?? []).filter((p) => p.start_time > now && p.status !== 'cancelled');
 
-  const { data: checkins, error: checkinsError } = peopleRows.length ? await admin
-    .from('checkins')
-    .select('id,person_id,checked_in_at,source,price_cents,membership_applied')
-    .in('person_id', peopleRows.map((p) => p.id))
-    .order('checked_in_at', { ascending: false })
-    .limit(50) : { data: [], error: null };
-
-  let visitHistoryError: string | null = checkinsError ? 'Unable to load visit history. Please refresh.' : null;
-  let departures = new Map<string, string | null>();
-  if (!checkinsError) {
-    try { departures = await getAdmissionCheckouts(admin, checkins ?? []); }
-    catch { visitHistoryError = 'Unable to load visit departure times. Please refresh.'; }
-  }
-
-  const visits = (checkins ?? []).map((visit) => ({
-    ...visit,
-    person_name: personNameById.get(visit.person_id) ?? 'Unknown',
-    checked_out: departures.has(visit.id),
-    checked_out_at: departures.get(visit.id) ?? null,
-  }));
+  const history = await loadFamilyHistory(admin, household.id, personNameById);
 
   return Response.json({
     ok: true,
@@ -95,8 +76,11 @@ export async function GET(_: Request, { params: pendingParams }: Params) {
       },
       upcoming_classes: upcomingClasses,
       upcoming_parties: upcomingParties,
-      visit_history: visitHistoryError ? [] : visits,
-      visit_history_error: visitHistoryError,
+      visit_history: history.visits,
+      visit_history_error: history.visitError,
+      visit_departures_error: history.departureError,
+      open_play_reservations: history.reservations,
+      open_play_reservations_error: history.reservationError,
     },
   });
 }
