@@ -96,7 +96,7 @@ export async function startClassCheckout(db: SupabaseClient, input: { householdI
     const row = classes.find(c => c.id === item.class_id)!;
     return { ...attempt.payload.line_items[index], name: row.title, note: dateLabel(row.start_time)
       + (attempt.payload.pricing?.lines.some(line => line.class_id === row.id && line.discount_cents > 0)
-        ? (attempt.payload.pricing.policy === 'january-theatre-sibling-v1' ? ' · Additional sibling four-class series' : ' · 20% sibling discount') : '') };
+        ? (attempt.payload.pricing.policy !== 'ballet-sibling-20-v1' ? ' · Additional sibling four-class series' : ' · 20% sibling discount') : '') };
   });
   const providerRequest = {
     idempotency_key: `lw-class-${attempt.id}`,

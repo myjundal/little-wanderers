@@ -36,6 +36,7 @@ export function loadModule(filename, mocks = {}, globals = {}) {
       if (!(name in mocks) && name === '@/lib/studio-location') return loadModule('src/lib/studio-location.ts');
       if (!(name in mocks) && name === '@/lib/class-rosters') return loadModule('src/lib/class-rosters.ts');
       if (!(name in mocks) && name === '@/lib/january-theatre') return loadModule('src/lib/january-theatre.ts');
+      if (!(name in mocks) && name === '@/lib/january-music') return loadModule('src/lib/january-music.ts');
       if (!(name in mocks)) throw new Error(`Unexpected import: ${name}`);
       return mocks[name];
     },
