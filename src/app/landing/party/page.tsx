@@ -498,7 +498,7 @@ export default function PartyPage() {
             <span style={{ color: '#6f628d', fontWeight: 700 }}>3 hours semi-private party time</span>
           </div>
           <p style={{ color: '#6f628d', lineHeight: 1.55, margin: '10px 0 0' }}>
-            {PARTY_TIME_POLICY} Our semi-private party area is separated from the main play space by barn doors, with play area access during your booking. The package includes up to 30 guests total.
+            {PARTY_TIME_POLICY} Our semi-private party area is separated from the main play space by barn doors, with play area access during your booking. The package includes <strong>up to 30 guests total, including all adults and children.</strong>
           </p>
           <h3 style={{ margin: '14px 0 8px', color: '#4f3f82', fontSize: 18 }}>Late-afternoon private parties</h3>
           <p style={{ color: '#6f628d', lineHeight: 1.55, margin: 0 }}>
@@ -635,7 +635,7 @@ export default function PartyPage() {
           </label>
 
           <label>
-            Expected guests (optional)
+            Total guests, including adults and children (optional)
             <br />
             <input style={{ width: '100%', minWidth: 0, boxSizing: 'border-box' }}
               type="number"
@@ -709,7 +709,7 @@ export default function PartyPage() {
                   {item.occasion_details && (
                     <p style={{ margin: '6px 0' }}>Occasion: {item.occasion_details}</p>
                   )}
-                  <p style={{ margin: '6px 0' }}>Expected guests: {item.headcount_expected ?? '-'}</p>
+                  <p style={{ margin: '6px 0' }}>Total guests (adults and children): {item.headcount_expected ?? '-'}</p>
                   <p style={{ margin: '6px 0' }}>
                     Party fee:{' '}
                     {item.price_quote_cents == null ? '-' : `$${(item.price_quote_cents / 100).toFixed(2)}`}
