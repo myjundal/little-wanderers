@@ -41,9 +41,9 @@ export class PrivateDriveClient {
   if(index.mimeType!=='application/json')throw new DriveFailure('DRIVE_INDEX_NOT_JSON');
   if(this.settings.markdownIndexId){const md=await this.metadata(id(this.settings.markdownIndexId));assertPrivateDriveFile(md,this.settings.folderId);if(md.mimeType!=='text/markdown')throw new DriveFailure('DRIVE_MARKDOWN_INDEX_INVALID');}
  }
- async readText(fileId:string){
+ async readText(fileId:string,maxBytes=5000000){
   const response=await this.api('drive/v3/files/'+id(fileId)+'?alt=media');
-  const text=await response.text();if(Buffer.byteLength(text)>5000000)throw new DriveFailure('DRIVE_REPORT_TOO_LARGE');
+  const text=await response.text();if(Buffer.byteLength(text)>maxBytes)throw new DriveFailure('DRIVE_REPORT_TOO_LARGE');
   return {text,etag:response.headers.get('etag')};
  }
  async uploadImmutable(name:string,mimeType:'application/json'|'text/markdown',text:string){
@@ -87,8 +87,9 @@ export class PrivateDriveClient {
   return this.replaceText(found,text,(await this.readText(found)).text);
  }
  async replaceIndex(text:string,etag:string|null,expectedText:string){
+  if(Buffer.byteLength(text)>256000)throw new DriveFailure('DRIVE_INDEX_CAPACITY');
   // Global DB lease is the writer lock. Recheck detects external edits; media If-Match support must not be assumed.
-  if((await this.readText(this.settings.indexId)).text!==expectedText)throw new DriveFailure('DRIVE_INDEX_CONFLICT',true);
+  if((await this.readText(this.settings.indexId,8000000)).text!==expectedText)throw new DriveFailure('DRIVE_INDEX_CONFLICT',true);
   await this.api('upload/drive/v3/files/'+this.settings.indexId+'?uploadType=media',{method:'PATCH',headers:{'Content-Type':'application/json; charset=UTF-8',...(etag?{'If-Match':etag}:{})},body:text});
   const meta=await this.metadata(this.settings.indexId);assertPrivateDriveFile(meta,this.settings.folderId);
   if(meta.md5Checksum!==hash(text)||(await this.readText(this.settings.indexId)).text!==text)throw new DriveFailure('DRIVE_INDEX_READBACK_MISMATCH');

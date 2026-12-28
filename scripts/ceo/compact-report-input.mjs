@@ -7,13 +7,28 @@ import {pathToFileURL} from 'node:url';
 export function compactIndex(index){
  if(!index||index.report_type!=='Report_Index'||index.synthetic!==false||index.report_classification!=='actual'||!index.latest||!Array.isArray(index.history))throw Error('INVALID_ACTUAL_INDEX');
  const {history,...current}=index;
- return {...current,history_entries:history.length,history_location:'Canonical Report_Index.json; history unchanged'};
+ return {...current,history_entries:index.history_entry_count??history.length,history_location:index.history_storage==='lw-index-history-1'?'Verified history_catalogs; history is a bounded recent cache':'Canonical Report_Index.json; history unchanged'};
 }
 
-export function validatedReportInput(index,key,period,bytes,archiveBytes){
+export function historicalEntry(index,key,period,catalogFiles={}){
+ const matches=e=>e.report_type+'/'+e.cadence===key&&e.period?.start===period.start&&e.period?.end===period.end;
+ let entries=index.history.filter(matches);
+ for(const ref of index.history_catalogs??[]){
+  if(!ref.keys.includes(key)||period.start<ref.period_start||period.end>ref.period_end)continue;
+  const bytes=catalogFiles[ref.id];if(!bytes)continue;
+  const catalog=JSON.parse(bytes.toString('utf8'));
+  if(catalog.synthetic!==false||catalog.schema_version!==ref.format||!Array.isArray(catalog.entries)||!Number.isSafeInteger(ref.entry_count)||ref.entry_count<1||catalog.entries.length<ref.entry_count)throw Error('HISTORY_CATALOG_INVALID');
+  const prefix=catalog.entries.slice(0,ref.entry_count);
+  if(createHash('sha256').update(JSON.stringify(prefix)).digest('hex')!==ref.sha256)throw Error('HISTORY_CATALOG_CHECKSUM_MISMATCH');
+  entries=entries.concat(prefix.filter(matches));
+ }
+ return entries.reduce((best,e)=>!best||e.generated_at>=best.generated_at?e:best,undefined);
+}
+
+export function validatedReportInput(index,key,period,bytes,archiveBytes,catalogFiles={}){
  compactIndex(index);
  const current=index.latest[key];
- const entry=current?.period?.start===period.start&&current?.period?.end===period.end?current:index.history.filter(e=>e.report_type+'/'+e.cadence===key&&e.period?.start===period.start&&e.period?.end===period.end).sort((a,b)=>b.generated_at.localeCompare(a.generated_at))[0];
+ const entry=current?.period?.start===period.start&&current?.period?.end===period.end?current:historicalEntry(index,key,period,catalogFiles);
  if(!entry||entry.period?.start!==period.start||entry.period?.end!==period.end)throw Error('EXACT_PERIOD_UNAVAILABLE');
  let file=entry.files?.find(f=>f.format==='json');
  if((!file||createHash('sha256').update(bytes).digest('hex')!==file.sha256)&&entry.archive){

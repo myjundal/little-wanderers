@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {compactIndex,validatedReportInput} from '../../scripts/ceo/compact-report-input.mjs';
+import {compactIndex,validatedReportInput,historicalEntry} from '../../scripts/ceo/compact-report-input.mjs';
 const key='Financial_Performance/daily',period={start:'2027-04-01',end:'2027-04-01'};
 function fixture(){
  const report={report_type:'Financial_Performance',cadence:'daily',reporting_period:period,report_classification:'actual',synthetic:false,generation_timestamp:'2027-04-02T10:00:00Z',data_freshness:{sources:[{source:'bank',fetched_at:null,complete:false,stale:true}],date_coverage:{missing_dates:['2027-04-01']}},reconciliation_status:'partial_unreconciled',missing_data:['bank'],known_limitations:['not profit'],metric_definition_version:'v1',approved_target_version:null,metrics:[{id:'cash',value:null},{id:'observed',value:0}]};
@@ -25,4 +25,14 @@ test('synthetic, missing metadata and mislabelled report bodies are rejected eve
   const {index,report}=fixture();change(report);const bytes=Buffer.from(JSON.stringify(report));index.latest[key].files[0].sha256=createHash('sha256').update(bytes).digest('hex');
   assert.throws(()=>validatedReportInput(index,key,period,bytes));
  }
+});
+
+test('catalog retrieval verifies the committed prefix and restores exact historical validation metadata',()=>{
+ const {index}=fixture(),entry={...index.latest[key],report_type:'Financial_Performance',cadence:'daily',generated_at:'2027-04-02T10:00:00Z',latest_validation:{data_freshness:{sources:[{complete:false}]}}};
+ const prefix=[entry],ref={id:'catalog',format:'lw-index-history-1',entry_count:1,sha256:createHash('sha256').update(JSON.stringify(prefix)).digest('hex'),keys:[key],period_start:period.start,period_end:period.end};
+ index.latest={};index.history=[];index.history_catalogs=[ref];index.history_entry_count=100;index.history_storage='lw-index-history-1';
+ const catalog={schema_version:ref.format,synthetic:false,entries:[entry,{uncommitted:true}]},files={catalog:Buffer.from(JSON.stringify(catalog))};
+ assert.deepEqual(historicalEntry(index,key,period,files),entry);assert.equal(compactIndex(index).history_entries,100);
+ catalog.entries[0].synthetic=true;
+ assert.throws(()=>historicalEntry(index,key,period,{catalog:Buffer.from(JSON.stringify(catalog))}),/CHECKSUM/);
 });

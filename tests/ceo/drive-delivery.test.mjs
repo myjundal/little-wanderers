@@ -29,10 +29,48 @@ function fixture({synthetic=false,publicAccess=false,scope='https://www.googleap
 }
 const payload={schema_version:'lw-delivery-1.0.0',report_type:'Operational_Performance',cadence:'daily',reporting_period:{start:'2027-04-01',end:'2027-04-01'},generation_timestamp:'2027-04-02T10:00:00Z',synthetic:false,report_classification:'actual',report_status:'provisional',missing_data:['Financial close unavailable'],metrics:[{id:'VISITS_HH',value:2}]};
 
+test('an oversized production-shaped index recovers to a bounded catalog without losing any revision',async()=>{
+ const f=fixture(),{commitPayloads}=f.load('src/lib/ceo/delivery.ts'),{verifiedCatalog,findHistoricalEntry}=f.load('src/lib/ceo/report-index.ts');
+ const history=Array.from({length:300},(_,i)=>({report_type:payload.report_type,cadence:payload.cadence,period:{start:'2027-03-01',end:'2027-03-01'},generated_at:new Date(Date.UTC(2027,2,2,0,i)).toISOString(),source_hash:'historical-'+i,content_hash:'content-'+i,files:[],synthetic:false,classification:'actual',data_freshness:{sources:[{source:'bank',complete:false,note:'x'.repeat(17500)}]}}));
+ const legacyEntries=history.slice(0,70),legacyText=JSON.stringify({schema_version:'lw-legacy-report-catalog-1',synthetic:false,entries:legacyEntries});
+ const legacy=await f.client.uploadImmutable('legacy-catalog.json','application/json',legacyText);
+ f.files.get(indexId).text=JSON.stringify({latest:{},history,synthetic:false,storage_policy:'persistent_latest_v1',legacy_history_archive:legacy});
+ assert.ok(Buffer.byteLength(f.files.get(indexId).text)>5000000);
+ await assert.rejects(f.client.readText(indexId),/TOO_LARGE/);
+ await commitPayloads(f.client,[payload],async()=>{});
+ const index=JSON.parse(f.files.get(indexId).text);
+ assert.ok(Buffer.byteLength(f.files.get(indexId).text)<100000);assert.equal(index.history_storage,'lw-index-history-1');
+ assert.equal(index.history_entry_count,301);assert.equal(index.history_catalogs[0].id,legacy.id);assert.equal(f.files.get(legacy.id).text,legacyText);
+ const restored=index.history_catalogs.flatMap(ref=>verifiedCatalog(f.files.get(ref.id).text,ref,false));
+ assert.equal(JSON.stringify(restored.slice(0,300)),JSON.stringify(history));
+ for(const ref of index.history_catalogs.slice(1))assert.ok(Buffer.byteLength(f.files.get(ref.id).text)<=1400000);
+ const noCache={...index,history:[]},prior=await findHistoricalEntry(f.client,noCache,'Operational_Performance/daily',{start:'2027-03-01',end:'2027-03-01'});
+ assert.equal(prior.source_hash,history.at(-1).source_hash);
+ const before=f.counts();await commitPayloads(f.client,[payload],async()=>{throw Error('Identical retry must not mutate');});assert.deepEqual(f.counts(),before);
+ await assert.rejects(f.client.replaceIndex('x'.repeat(256001),null,f.files.get(indexId).text),/INDEX_CAPACITY/);
+});
+
+test('catalog prefix verification survives interrupted appends, detects tampering, and retries reuse the shard',async()=>{
+ const f=fixture(),{commitPayloads}=f.load('src/lib/ceo/delivery.ts'),{verifiedCatalog}=f.load('src/lib/ceo/report-index.ts');
+ const old={report_type:payload.report_type,cadence:payload.cadence,period:{start:'2027-03-01',end:'2027-03-01'},generated_at:'2027-03-02T10:00:00Z',source_hash:'old',files:[],evidence:'x'.repeat(270000)};
+ f.files.get(indexId).text=JSON.stringify({latest:{},history:[old],synthetic:false,storage_policy:'persistent_latest_v1'});
+ await commitPayloads(f.client,[payload],async()=>{});
+ const committed=f.files.get(indexId).text,index=JSON.parse(committed),ref=index.history_catalogs.at(-1),catalog=f.files.get(ref.id),newPayload={...payload,generation_timestamp:'2027-04-03T10:00:00Z',metrics:[{id:'VISITS_HH',value:3}]};
+ const replace=f.client.replaceIndex.bind(f.client);f.client.replaceIndex=async()=>{throw Error('Interrupted index commit');};
+ await assert.rejects(commitPayloads(f.client,[newPayload],async()=>{}),/Interrupted/);
+ assert.equal(f.files.get(indexId).text,committed);assert.equal(verifiedCatalog(catalog.text,ref,false).length,ref.entry_count);
+ const creates=f.counts().creates;f.client.replaceIndex=replace;
+ await commitPayloads(f.client,[newPayload],async()=>{});assert.equal(f.counts().creates,creates);
+ const updated=JSON.parse(f.files.get(indexId).text),nextRef=updated.history_catalogs.at(-1);
+ assert.equal(nextRef.id,ref.id);assert.equal(nextRef.entry_count,ref.entry_count+1);
+ const corrupt=JSON.parse(catalog.text);corrupt.entries[0].source_hash='tampered';catalog.text=JSON.stringify(corrupt);
+ await assert.rejects(commitPayloads(f.client,[{...newPayload,generation_timestamp:'2027-04-04T10:00:00Z',metrics:[]}],async()=>{}),/HISTORY_CATALOG_CHECKSUM/);
+});
+
 test('private upload/readback precedes index commit and a retry does not duplicate publication',async()=>{
  const f=fixture(),{commitPayloads}=f.load('src/lib/ceo/delivery.ts');let guards=0;
  await commitPayloads(f.client,[payload],async()=>{guards++;});
- assert.equal(guards,3);assert.deepEqual(f.counts(),{creates:2,patches:1});
+ assert.equal(guards,4);assert.deepEqual(f.counts(),{creates:2,patches:1});
  const index=JSON.parse(f.files.get(indexId).text);assert.equal(index.history.length,1);assert.equal(index.latest['Operational_Performance/daily'].files.length,1);
  await commitPayloads(f.client,[payload],async()=>{throw Error('No second commit');});assert.deepEqual(f.counts(),{creates:2,patches:1});
 });
