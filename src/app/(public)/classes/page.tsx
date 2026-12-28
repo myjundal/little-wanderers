@@ -41,7 +41,15 @@ export default function ClassesPage() {
         <div className={styles.januaryGrid}>
           <article className={styles.card}><span className={styles.soon}>Coming Soon</span><h3>Spanish</h3><p className={styles.details}>Ages 2–4 · Drop-off</p><p>Mondays at 10:30 AM<br />Beginning January</p><p className={styles.muted}>Exact dates to be announced</p></article>
           <article className={styles.card}><span className={styles.soon}>Coming Soon</span><h3>Ballet</h3><p>Beginning January</p><p className={styles.muted}>Dates and time to be announced</p></article>
-          <article className={styles.card}><span className={styles.soon}>Coming Soon</span><h3>Music</h3><p>Beginning January</p><p className={styles.muted}>Dates and time to be announced</p></article>
+          <article className={styles.card}>
+            <span className={styles.confirmed}>Registration open</span><h3>Music</h3>
+            <p className={styles.details}>Ages 0–2 with caregivers · 8 children per class</p>
+            <p><strong>Mondays 9:30–10:15 AM</strong><br />January 4, 11, 18 &amp; 25, 2027 · Eastern</p>
+            <p>30 minutes of guided music + 15 minutes of free play with instruments.</p>
+            <dl className={styles.prices}><div><dt>Four-class series</dt><dd>$120</dd></div><div><dt>Drop-in</dt><dd>$30</dd></div><div><dt>Additional sibling series</dt><dd>$100</dd></div></dl>
+            <Link className={styles.registration} href="/landing/classschedule#class-date-booking">Register &amp; pay</Link>
+            <p className={styles.muted}>For the $100 sibling series, complete the first child’s four Music dates, then select the next child and all four Music dates. Payment confirms your seat.</p>
+          </article>
         </div>
       </section>
       <section id="february" className={styles.month} aria-labelledby="february-title">

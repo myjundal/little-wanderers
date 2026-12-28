@@ -45,17 +45,84 @@ async function fixture(t, overrides={}) {
  return {db,admin,user,family,child,sibling,sessions,flow,request,start,pay,requests,orders,payments,runtime};
 }
 
-async function theatreFixture(t) {
+async function theatreFixture(t, kind='theatre') {
  const h=await fixture(t);
- const program=h.runtime.load('src/lib/january-theatre.ts');
- for(const session of program.JANUARY_THEATRE_SESSIONS) await h.db.query(
+ const program=h.runtime.load(`src/lib/january-${kind}.ts`);
+ const sessions=program[`JANUARY_${kind.toUpperCase()}_SESSIONS`],title=program[`JANUARY_${kind.toUpperCase()}_TITLE`];
+ for(const session of sessions) await h.db.query(
   "insert into classes(id,title,status,price_cents,capacity,start_time) values($1,$2,'scheduled',3000,8,$3)",
-  [session.id,program.JANUARY_THEATRE_TITLE,session.start_time]);
- const ids=program.JANUARY_THEATRE_SESSIONS.map(row=>row.id);
+  [session.id,title,session.start_time]);
+ const ids=sessions.map(row=>row.id);
  const start=(personId=h.child,selected=ids)=>h.flow.startClassCheckout(h.admin,{householdId:h.family,userId:h.user,
   request:h.flow.classCheckoutRequest({person_id:personId,items:selected.map(class_id=>({class_id}))})});
  return {...h,program,ids,start};
 }
+
+test('January Music four-date payment is $120, then a sibling pays $100 and confirms four own seats',async t=>{
+ const h=await theatreFixture(t,'music'),first=await h.start();
+ assert.equal(first.expected_amount_cents,12000);assert.equal(first.payload.assignments.length,4);
+ assert.equal((await h.start()).id,first.id);
+ h.pay(first);assert.equal((await h.flow.reconcileClassCheckout(h.admin,first)).status,'completed');
+ const second=await h.start(h.sibling);
+ assert.equal(second.expected_amount_cents,10000);assert.equal(second.payload.pricing.discount_cents,2000);
+ assert.equal(second.payload.pricing.policy,'january-series-sibling-v1');
+ const lines=h.requests.filter(row=>row.body?.order).at(-1).body.order.line_items;
+ assert(lines.every(row=>row.base_price_money.amount===2500 && /Additional sibling four-class series/.test(row.note)));
+ h.pay(second);assert.equal((await h.flow.reconcileClassCheckout(h.admin,second)).status,'completed');
+ const rows=(await h.db.query("select * from class_registrations where status='scheduled'")).rows;
+ assert.equal(rows.length,8);assert.equal(rows.filter(row=>row.person_id===h.sibling).length,4);
+});
+
+test('Music sibling drop-ins and partial series remain $30 per date',async t=>{
+ const h=await theatreFixture(t,'music'),first=await h.start();h.pay(first);await h.flow.reconcileClassCheckout(h.admin,first);
+ for(const count of [1,3]) {
+  const request=h.flow.classCheckoutRequest({person_id:h.sibling,items:h.ids.slice(0,count).map(class_id=>({class_id}))});
+  const result=await h.flow.quoteClassSelection(h.admin,{householdId:h.family,request});
+  assert.equal(result.quote.total_cents,count*3000);assert.equal(result.quote.discount_cents,0);
+ }
+});
+
+test('Music unpaid/cancelled sibling registrations never qualify for a series discount',async t=>{
+ for(const status of ['preregistered','cancelled']) {
+  const h=await theatreFixture(t,'music');
+  for(const id of h.ids)await h.db.query('insert into class_registrations(class_id,person_id,household_id,status) values($1,$2,$3,$4)',[id,h.sibling,h.family,status]);
+  assert.equal((await h.start()).expected_amount_cents,12000);
+ }
+});
+
+test('Theatre sibling registrations do not discount Music or a mixed four-date selection',async t=>{
+ const h=await theatreFixture(t,'music');
+ const theatre=h.runtime.load('src/lib/january-theatre.ts');
+ for(const session of theatre.JANUARY_THEATRE_SESSIONS) {
+  await h.db.query("insert into classes(id,title,status,price_cents,capacity,start_time) values($1,$2,'scheduled',3000,8,$3)",[session.id,theatre.JANUARY_THEATRE_TITLE,session.start_time]);
+  await h.db.query("insert into class_registrations(class_id,person_id,household_id,status) values($1,$2,$3,'scheduled')",[session.id,h.sibling,h.family]);
+ }
+ for(const ids of [h.ids,[...h.ids.slice(0,2),...theatre.JANUARY_THEATRE_SESSIONS.slice(0,2).map(row=>row.id)]]) {
+  const request=h.flow.classCheckoutRequest({person_id:h.child,items:ids.map(class_id=>({class_id}))});
+  const result=await h.flow.quoteClassSelection(h.admin,{householdId:h.family,request});
+  assert.equal(result.quote.total_cents,12000);assert.equal(result.quote.discount_cents,0);
+ }
+});
+
+test('Music exact release dates and prices are enforced without opening other January classes',async t=>{
+ const h=await theatreFixture(t,'music');
+ await h.db.query('update classes set price_cents=1 where id=$1',[h.ids[0]]);
+ await assert.rejects(h.start(),/price changed/);
+ await h.db.query("update classes set price_cents=3000,start_time='2027-01-05T14:30:00Z' where id=$1",[h.ids[0]]);
+ await assert.rejects(h.start(),/available upcoming/);
+ await h.db.query("update classes set start_time='2027-01-04T14:30:00Z',title='Ballet' where id=$1",[h.ids[0]]);
+ await assert.rejects(h.start(),/available upcoming/);assert.equal(h.requests.length,0);
+});
+
+test('Music capacity holds its eighth seat and rejects a ninth before sending to Square',async t=>{
+ const h=await theatreFixture(t,'music');
+ for(const id of h.ids)for(let i=0;i<7;i++)await h.db.query("insert into class_registrations(class_id,person_id,household_id,status) values($1,$2,$3,'scheduled')",[id,crypto.randomUUID(),crypto.randomUUID()]);
+ await h.start();
+ const family=crypto.randomUUID(),child=crypto.randomUUID();
+ await h.db.query('insert into households(id) values($1)',[family]);await h.db.query("insert into people(id,household_id,role) values($1,$2,'child')",[child,family]);
+ await assert.rejects(h.flow.startClassCheckout(h.admin,{householdId:family,userId:h.user,request:h.flow.classCheckoutRequest({person_id:child,items:h.ids.map(class_id=>({class_id}))})}),/enough seats/);
+ assert.equal(h.requests.filter(row=>row.method==='POST').length,1);
+});
 
 test('January theatre four-date $120 checkout confirms all dates; additional sibling pays exactly $100',async t=>{
  const h=await theatreFixture(t),first=await h.start();
