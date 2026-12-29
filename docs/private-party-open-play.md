@@ -31,3 +31,5 @@ The owner authorized exclusive use for the existing 10am–1pm morning booking, 
 ## January 3, 2027 earlier private play
 
 The owner requested Open Play departure by 10:30 AM for this morning party. The private flag still blocks new arrivals from 10 AM–1 PM, with only 9–10 AM arrivals available beforehand. Those reservations require explicit agreement to the 10:30 AM departure, including members and reschedules. Existing 10 AM reservations remain active for owner outreach. The afternoon private party and other morning parties retain their existing hours. The party booking's 10 AM setup start and 1 PM end remain unchanged.
+
+The owner subsequently closed the 1–3 PM gap for cleaning and rest. Those two arrival slots are manually closed, and January 3 no longer advertises a 1 PM reopening. Open Play operates only 9–10:30 AM; the former 10 AM reservation was moved to 9 AM after the owner confirmed customer agreement by email, preserving its identity, payment and party size. Other morning dates still reopen at 1 PM.

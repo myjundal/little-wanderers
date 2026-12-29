@@ -184,7 +184,7 @@ test('January 3 only closes at 10:30am with 9am consent, blocks 10–1 arrivals 
  const closing=config.toPartyDateTimeIso(date,10,30);
  assert.equal(block.starts_at,closing);
  assert.equal(block.arrival_cutoff,iso(date,10));
- assert.equal(block.reopens_at,iso(date,13));
+ assert.equal(block.reopens_at,undefined);
  const days=[block,availability.privatePartyWindow(iso(date,15))];
  const slot=hour=>({starts_at:iso(date,hour),ends_at:iso(date,hour+1)});
  assert.equal(availability.overlapsPrivateParty(slot(9),days),false);
