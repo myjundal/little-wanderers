@@ -16,7 +16,7 @@ export function defaultOpenPlayCapacity(startsAt: string | Date) {
     if (hour >= 9 && hour <= 16) {
       const day = new Date(`${date}T12:00:00Z`).getUTCDay();
       const weekend = day === 0 || day === 6;
-      return (weekend ? [10, 10, 8, 8, 7, 7, 7, 7] : [10, 10, 7, 6, 6, 6, 6, 6])[hour - 9];
+      return (weekend ? [10, 10, 9, 8, 8, 8, 7, 7] : [10, 10, 9, 8, 8, 8, 6, 6])[hour - 9];
     }
   }
   if (start >= Date.parse('2026-11-16T00:00:00-05:00')) return 6;
