@@ -21,7 +21,7 @@ test('class route admits staff, owner and admin while rejecting other roles', as
   }
 });
 
-test('server page gives management controls and instructor assignments to the owner only', async () => {
+test('class page keeps rosters and attendance without setup or announcement panels', async () => {
   function Dashboard() {}
   function Assignments() {}
   function JanuaryAdmin() {}
@@ -37,8 +37,8 @@ test('server page gives management controls and instructor assignments to the ow
     const page = await Page();
     const children = React.Children.toArray(page.props.children);
     assert.equal(children.find(child => child.type === Dashboard).props.canManageClasses, role === 'owner');
-    assert.equal(children.some(child => child.type === Assignments), role === 'owner');
-    assert.equal(children.some(child => child.type === JanuaryAdmin), role === 'owner');
+    assert.equal(children.some(child => child.type === Assignments), false);
+    assert.equal(children.some(child => child.type === JanuaryAdmin), false);
   }
 });
 
@@ -62,7 +62,7 @@ test('staff see names, dates, arrival payment preference and family links withou
   assert.doesNotMatch(markup, /aria-label="Open|Schedule &amp; attendance/);
 });
 
-async function dashboardHarness(canManageClasses) {
+async function dashboardHarness(canManageClasses, items = []) {
   const hooks = [];
   const effects = [];
   let cursor = 0;
@@ -106,7 +106,7 @@ async function dashboardHarness(canManageClasses) {
     '@/components/classes/ClassPreRegistrationRosters': { __esModule: true, default: Roster, ClassViewSwitcher: Switcher },
   }, {
     React: react,
-    fetch: async url => { requests.push(url); return Response.json({ ok: true, items: [] }); },
+    fetch: async url => { requests.push(url); return Response.json({ ok: true, items }); },
     document: { getElementById: () => null },
   });
   const render = () => {
@@ -131,7 +131,7 @@ async function dashboardHarness(canManageClasses) {
   return { render, requests, checkIn: () => find(node => node.type === CheckIn)[0], roster: () => find(node => node.type === Roster)[0], switcher: () => find(node => node.type === Switcher)[0], management: () => find(node => node.props.id === 'class-management')[0] };
 }
 
-test('staff dashboard loads its roster but cannot enter owner schedule controls', async () => {
+test('staff and owners can reach check-in while class setup controls remain absent', async () => {
   const staff = await dashboardHarness(false);
   assert.deepEqual(staff.requests, ['/api/admin/classes']);
   assert.ok(staff.checkIn());
@@ -139,11 +139,14 @@ test('staff dashboard loads its roster but cannot enter owner schedule controls'
   assert.equal(staff.roster(), undefined);
   assert.equal(staff.switcher(), undefined);
   assert.equal(staff.management(), undefined);
-  const owner = await dashboardHarness(true);
+  const owner = await dashboardHarness(true, [{id:'selected-session',title:'Art',start_time:'2099-01-01T15:00:00Z',end_time:'2099-01-01T15:45:00Z',registrants:[]}]);
   assert.equal(typeof owner.roster().props.onSessionSelect, 'function');
-  owner.switcher().props.onChange('sessions');
+  owner.roster().props.onSessionSelect('selected-session');
   owner.render();
-  assert.ok(owner.management());
+  assert.equal(owner.management(), undefined);
+  assert.ok(owner.checkIn());
+  assert.equal(owner.checkIn().props.canCollectPayment, true);
+  assert.equal(owner.checkIn().props.initialSessionId, 'selected-session');
 });
 
 test('check-in view exposes actions only for confirmed children and no registration change controls', () => {

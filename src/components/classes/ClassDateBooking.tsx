@@ -3,8 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import BookingWaiverNextStep from '@/components/waivers/BookingWaiverNextStep';
 import { isClassDateOpen } from '@/lib/class-config';
-import { isJanuaryTheatreSession } from '@/lib/january-theatre';
-import { isJanuaryMusicSession } from '@/lib/january-music';
+import { JANUARY_CLASS_PROGRAMS } from '@/lib/january-class-programs';
+import { isJanuaryBalletSession } from '@/lib/january-ballet';
 import { classSessionTheme } from '@/lib/public-classes';
 import styles from './class-registration.module.css';
 import type { ClassDateQuote } from '@/lib/class-date-pricing';
@@ -160,12 +160,19 @@ export default function ClassDateBooking({ classes, registrations, selectedChild
   };
   if (!sessions.length) return null;
   return <section id="class-date-booking" className={styles.booking} aria-label="Choose class dates and pay">
-    <header><p className={styles.eyebrow}>January 2027 · Registration open</p><h2>Choose your dates & pay</h2><p>Select all four dates in Music or Theatre &amp; Tales for a $120 series, or choose individual drop-in dates at $30 each. Pay once for the child selected above.</p><p>Ages 0–2 with caregivers · 8 children per class · Music: Mondays 9:30–10:15 AM · Theatre &amp; Tales: Thursdays 10:00–10:45 AM Eastern.</p><p>Additional siblings: $100 for all four dates. Complete the first child’s four-date payment in the same program, then select the next child above and all four dates in that program. The family price is checked before payment. Individual drop-in dates are $30 per child.</p></header>
-    <div className={styles.dateGroups}>{groups.map(group => <fieldset key={group.title} disabled={locked || busy || restoring} className={styles.dateGroup}>
+    <header><p className={styles.eyebrow}>January 2027 · Registration open</p><h2>Choose your dates & pay</h2><p>Choose a four-date series in one program or individual drop-in dates. Pay once for the child selected above.</p><p>Music &amp; Theatre: ages 0–2 with caregivers, 45 minutes · Ballet: ages 3–5, drop-off, 45 minutes · Spanish: ages 2–4, drop-off, 30 minutes. Each class has space for 8 children.</p><p>Music &amp; Theatre: $120 series / $30 drop-in / $100 additional sibling series. Ballet: $100 series / $25 drop-in / $90 additional sibling series. Spanish: $75 for three classes / $25 drop-in.</p><p>For the sibling series price, complete the first child’s four-date payment in the same program, then select the next child and all four dates in that program. The family price is checked before payment.</p></header>
+    <div className={styles.dateGroups}>{groups.map(group => {
+      const program = JANUARY_CLASS_PROGRAMS.find(item => group.dates.some(item.matches));
+      const seriesIds = program?.sessions.map(row => row.id) ?? [];
+      const canSelectSeries = Boolean(program && seriesIds.every(id => group.dates.some(row => row.id === id && row.seats_left !== 0
+        && !registrations.some(reg => reg.person_id === selectedChildId && reg.class?.id === id && ['scheduled', 'attended'].includes(reg.status)))));
+      return <fieldset key={group.title} disabled={locked || busy || restoring} className={styles.dateGroup}>
       <legend>{group.title} <span>{money(group.dates[0].price_cents)} / class</span></legend>
       <p>{time(group.dates[0].start_time)}–{time(group.dates[0].end_time)} · Eastern{group.dates[0].age_range ? ` · Ages ${group.dates[0].age_range}` : ''}{group.dates[0].instructor_name ? ` · ${group.dates[0].instructor_name}` : ''}</p>
-      {group.dates.length === 4 && (group.dates.every(isJanuaryTheatreSession) || group.dates.every(isJanuaryMusicSession)) && <button type="button" onClick={() => changeSelection([...new Set([...ids, ...group.dates.filter(row => row.seats_left !== 0 && !registrations.some(reg => reg.person_id === selectedChildId && reg.class?.id === row.id && ['scheduled', 'attended'].includes(reg.status))).map(row => row.id)])])}>Select all available January dates</button>}
-      {/\bballet\b/i.test(group.title) && <p>20% off the second and each additional child in the same family and class date. Pay for the first child, then select the next child above.</p>}
+      {program && <><button type="button" disabled={!canSelectSeries} onClick={() => changeSelection([...new Set([...ids, ...seriesIds])])}>Select {seriesIds.length}-class series · {money(program.series_cents)}</button><p>{!canSelectSeries ? 'Full series unavailable for this child; choose available drop-in dates below.' : 'Or choose individual drop-in dates below.'}{program.sibling_cents !== null ? ` Additional sibling series: ${money(program.sibling_cents)} after the first child’s full-series payment in the same program.` : ''}</p></>}
+
+      {/\bballet\b/i.test(group.title) && !group.dates.some(isJanuaryBalletSession) && <p>20% off the second and each additional child in the same family and class date. Pay for the first child, then select the next child above.</p>}
+      {group.dates.some(isJanuaryBalletSession) && <p>$100 for all four dates · $90 additional sibling series after the first child’s four-date payment. Individual drop-in dates are $25 per child.</p>}
       {group.title === 'Baby Music' && <p>30 minutes of guided music + 15 minutes of free play with instruments.</p>}
       <div className={styles.dateChoices}>{group.dates.map(row => {
         const booked = registrations.some(reg => reg.person_id === selectedChildId && reg.class?.id === row.id && ['scheduled', 'attended'].includes(reg.status));
@@ -173,7 +180,7 @@ export default function ClassDateBooking({ classes, registrations, selectedChild
         const interested = registrations.some(reg => reg.person_id === selectedChildId && reg.class?.id === row.id && reg.status === 'preregistered');
         return <label key={row.id} className={`${styles.dateChoice} ${ids.includes(row.id) ? styles.dateChosen : ''}`}><input type="checkbox" checked={ids.includes(row.id)} disabled={booked || full} onChange={event => changeSelection(event.target.checked ? [...ids, row.id] : ids.filter(id => id !== row.id))} /><span>{day(row.start_time)}{classSessionTheme(row) && <small className={styles.theme}>{classSessionTheme(row)}</small>}{booked ? <small>Confirmed</small> : full ? <small>Full</small> : interested ? <small>Payment pending</small> : null}</span></label>;
       })}</div>
-    </fieldset>)}</div>
+    </fieldset>; })}</div>
     <div className={styles.cart} aria-label="Class cart">
       <h3>Your class dates</h3>
       {selectedSessions.length ? <ul>{selectedSessions.map(row => <li key={row.id}><span>{row.title}<small>{day(row.start_time)} · {time(row.start_time)} Eastern{classSessionTheme(row) ? ` · ${classSessionTheme(row)}` : ''}</small></span><strong>{money(currentQuote?.lines.find(line => line.class_id === row.id)?.amount_cents ?? row.price_cents)}</strong>{!locked && <button type="button" onClick={() => changeSelection(ids.filter(id => id !== row.id))} aria-label={`Remove ${row.title}, ${day(row.start_time)}`}>×</button>}</li>)}</ul> : <p>Select the dates you would like to attend.</p>}

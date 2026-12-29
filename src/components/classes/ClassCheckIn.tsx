@@ -7,9 +7,9 @@ import styles from './class-check-in.module.css';
 import ClassCounterPayment from './ClassCounterPayment';
 
 const dateLabel = (date: string) => new Date(date).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-export default function ClassCheckIn({ sessions, onRefresh, allowManualRegistration = false, canCollectPayment = false }: { canCollectPayment?: boolean; sessions: RosterSession[]; onRefresh: () => void | Promise<void>; allowManualRegistration?: boolean }) {
+export default function ClassCheckIn({ sessions, onRefresh, allowManualRegistration = false, canCollectPayment = false, initialSessionId = '' }: { initialSessionId?: string; canCollectPayment?: boolean; sessions: RosterSession[]; onRefresh: () => void | Promise<void>; allowManualRegistration?: boolean }) {
   const [title, setTitle] = useState('');
-  const [selectedId, setSelectedId] = useState('');
+  const [selectedId, setSelectedId] = useState(initialSessionId);
   const [saving, setSaving] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
