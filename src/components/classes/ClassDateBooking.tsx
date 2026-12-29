@@ -5,6 +5,7 @@ import BookingWaiverNextStep from '@/components/waivers/BookingWaiverNextStep';
 import { isClassDateOpen } from '@/lib/class-config';
 import { isJanuaryTheatreSession } from '@/lib/january-theatre';
 import { isJanuaryMusicSession } from '@/lib/january-music';
+import { isJanuaryBalletSession } from '@/lib/january-ballet';
 import { classSessionTheme } from '@/lib/public-classes';
 import styles from './class-registration.module.css';
 import type { ClassDateQuote } from '@/lib/class-date-pricing';
@@ -160,12 +161,13 @@ export default function ClassDateBooking({ classes, registrations, selectedChild
   };
   if (!sessions.length) return null;
   return <section id="class-date-booking" className={styles.booking} aria-label="Choose class dates and pay">
-    <header><p className={styles.eyebrow}>January 2027 · Registration open</p><h2>Choose your dates & pay</h2><p>Select all four dates in Music or Theatre &amp; Tales for a $120 series, or choose individual drop-in dates at $30 each. Pay once for the child selected above.</p><p>Ages 0–2 with caregivers · 8 children per class · Music: Mondays 9:30–10:15 AM · Theatre &amp; Tales: Thursdays 10:00–10:45 AM Eastern.</p><p>Additional siblings: $100 for all four dates. Complete the first child’s four-date payment in the same program, then select the next child above and all four dates in that program. The family price is checked before payment. Individual drop-in dates are $30 per child.</p></header>
+    <header><p className={styles.eyebrow}>January 2027 · Registration open</p><h2>Choose your dates & pay</h2><p>Choose a four-date series in one program or individual drop-in dates. Pay once for the child selected above.</p><p>Music &amp; Theatre: ages 0–2 with caregivers · Ballet: ages 3–5, drop-off. Each class is 45 minutes, with space for 8 children.</p><p>Music &amp; Theatre: $120 series / $30 drop-in / $100 additional sibling series. Ballet: $100 series / $25 drop-in / $90 additional sibling series.</p><p>For the sibling series price, complete the first child’s four-date payment in the same program, then select the next child and all four dates in that program. The family price is checked before payment.</p></header>
     <div className={styles.dateGroups}>{groups.map(group => <fieldset key={group.title} disabled={locked || busy || restoring} className={styles.dateGroup}>
       <legend>{group.title} <span>{money(group.dates[0].price_cents)} / class</span></legend>
       <p>{time(group.dates[0].start_time)}–{time(group.dates[0].end_time)} · Eastern{group.dates[0].age_range ? ` · Ages ${group.dates[0].age_range}` : ''}{group.dates[0].instructor_name ? ` · ${group.dates[0].instructor_name}` : ''}</p>
-      {group.dates.length === 4 && (group.dates.every(isJanuaryTheatreSession) || group.dates.every(isJanuaryMusicSession)) && <button type="button" onClick={() => changeSelection([...new Set([...ids, ...group.dates.filter(row => row.seats_left !== 0 && !registrations.some(reg => reg.person_id === selectedChildId && reg.class?.id === row.id && ['scheduled', 'attended'].includes(reg.status))).map(row => row.id)])])}>Select all available January dates</button>}
-      {/\bballet\b/i.test(group.title) && <p>20% off the second and each additional child in the same family and class date. Pay for the first child, then select the next child above.</p>}
+      {group.dates.length === 4 && (group.dates.every(isJanuaryTheatreSession) || group.dates.every(isJanuaryMusicSession) || group.dates.every(isJanuaryBalletSession)) && <button type="button" onClick={() => changeSelection([...new Set([...ids, ...group.dates.filter(row => row.seats_left !== 0 && !registrations.some(reg => reg.person_id === selectedChildId && reg.class?.id === row.id && ['scheduled', 'attended'].includes(reg.status))).map(row => row.id)])])}>Select all available January dates</button>}
+      {/\bballet\b/i.test(group.title) && !group.dates.some(isJanuaryBalletSession) && <p>20% off the second and each additional child in the same family and class date. Pay for the first child, then select the next child above.</p>}
+      {group.dates.some(isJanuaryBalletSession) && <p>$100 for all four dates · $90 additional sibling series after the first child’s four-date payment. Individual drop-in dates are $25 per child.</p>}
       {group.title === 'Baby Music' && <p>30 minutes of guided music + 15 minutes of free play with instruments.</p>}
       <div className={styles.dateChoices}>{group.dates.map(row => {
         const booked = registrations.some(reg => reg.person_id === selectedChildId && reg.class?.id === row.id && ['scheduled', 'attended'].includes(reg.status));

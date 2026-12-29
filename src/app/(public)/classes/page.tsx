@@ -40,7 +40,15 @@ export default function ClassesPage() {
         </article>
         <div className={styles.januaryGrid}>
           <article className={styles.card}><span className={styles.soon}>Coming Soon</span><h3>Spanish</h3><p className={styles.details}>Ages 2–4 · Drop-off</p><p>Mondays at 10:30 AM<br />Beginning January</p><p className={styles.muted}>Exact dates to be announced</p></article>
-          <article className={styles.card}><span className={styles.soon}>Coming Soon</span><h3>Ballet</h3><p>Beginning January</p><p className={styles.muted}>Dates and time to be announced</p></article>
+          <article className={styles.card}>
+            <span className={styles.confirmed}>Registration open</span><h3>PreK+ Ballet</h3>
+            <p className={styles.details}>Ages 3–5 · Drop-off · 8 children per class</p>
+            <p><strong>Wednesdays 4:00–4:45 PM</strong><br />Beginning January 6, 2027<br />January 6, 13, 20 &amp; 27 · Eastern</p>
+            <p>45-minute class with Ms. Nadia. Explore beginner ballet steps and creative movement.</p>
+            <dl className={styles.prices}><div><dt>Four-class series</dt><dd>$100</dd></div><div><dt>Drop-in</dt><dd>$25</dd></div><div><dt>Additional sibling series</dt><dd>$90</dd></div></dl>
+            <Link className={styles.registration} href="/landing/classschedule#class-date-booking">Register &amp; pay</Link>
+            <p className={styles.muted}>For the $90 sibling series, complete the first child’s four Ballet dates, then select the next child and all four Ballet dates. Payment confirms your seat.</p>
+          </article>
           <article className={styles.card}>
             <span className={styles.confirmed}>Registration open</span><h3>Music</h3>
             <p className={styles.details}>Ages 0–2 with caregivers · 8 children per class</p>
