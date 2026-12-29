@@ -81,3 +81,17 @@ test('selected party arrival warns visitors before they continue to sign in', ()
  assert.match(html,/A birthday party will be taking place during your visit/);
  assert.match(html,/confirm before reserving/);
 });
+
+test('January 3 public calendar and booking notice show 10:30am departure',async()=>{
+ const windows=[{...slot,starts_at:'2027-01-03T14:00:00Z',ends_at:'2027-01-03T15:00:00Z'}];
+ const admin={from(table){const q={select(){return q},eq(){return q},neq(){return q},gte(){return q},lt(){return q},gt(){return q},order(){return q},range(){return Promise.resolve({data:[],error:null})},then(resolve){return resolve({data:table==='open_play_reservation_slots'?windows:[],error:null})}};return q}};
+ const privateDays=[privacy.privatePartyWindow('2027-01-03T15:00:00Z')];
+ const {loadPublicOpenPlaySlots}=loadModule('src/lib/public-open-play.ts',{'@/lib/open-play-reservations':constants,'@/lib/private-party-open-play':{...privacy,readPrivatePartyDays:async()=>privateDays}});
+ const slots=await loadPublicOpenPlaySlots(admin);
+ assert.equal(slots[0].closing_at,'2027-01-03T15:30:00.000Z');
+ assert.match(slots[0].booking_notice,/leave by 10:30 AM/);
+ const Calendar=loadModule('src/components/soft-opening/PublicOpenPlayCalendar.tsx',{'@/lib/open-play-reservations':constants,react:React,'next/link':'a','./public-open-play.module.css':{}},{React,Intl}).default;
+ const html=renderToStaticMarkup(React.createElement(Calendar,{slots}));
+ assert.match(html,/Please leave by 10:30 AM/);
+ assert.doesNotMatch(html,/leave by 11 AM/);
+});

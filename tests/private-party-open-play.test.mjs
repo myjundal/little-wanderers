@@ -176,3 +176,21 @@ test('morning and afternoon private parties on the same date retain both closure
  assert.equal(availability.overlapsPrivateParty({starts_at:iso(date,15),ends_at:iso(date,16)},days),true);
  assert.equal(availability.overlapsPrivateParty({starts_at:iso(date,13),ends_at:iso(date,14)},days),false);
 });
+
+
+test('January 3 only closes at 10:30am with 9am consent, blocks 10–1 arrivals and retains afternoon closure', () => {
+ const date='2027-01-03';
+ const block=availability.privatePartyWindow(iso(date,10));
+ const closing=config.toPartyDateTimeIso(date,10,30);
+ assert.equal(block.starts_at,closing);
+ assert.equal(block.arrival_cutoff,iso(date,10));
+ assert.equal(block.reopens_at,iso(date,13));
+ const days=[block,availability.privatePartyWindow(iso(date,15))];
+ const slot=hour=>({starts_at:iso(date,hour),ends_at:iso(date,hour+1)});
+ assert.equal(availability.overlapsPrivateParty(slot(9),days),false);
+ assert.equal(availability.privatePartyClosingToConfirm(slot(9),days),closing);
+ for(const hour of [10,11,12,15,16,17]) assert.equal(availability.overlapsPrivateParty(slot(hour),days),true);
+ assert.equal(availability.overlapsPrivateParty(slot(13),days),false);
+ assert.equal(availability.privatePartyClosingToConfirm(slot(14),days),iso(date,16));
+ assert.equal(availability.privatePartyWindow(iso('2027-01-10',10)).starts_at,iso('2027-01-10',11));
+});
