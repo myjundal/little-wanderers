@@ -19,7 +19,9 @@ export function privatePartyDayForSlot(slot: Pick<VisitWindow, 'starts_at' | 'en
 export function privatePartyWindow(partyStart: string): PrivatePartyDay {
   const date = getPartyDateKey(partyStart);
   if (isMorningPrivateParty(partyStart)) {
-    return { date, starts_at: toPartyDateTimeIso(date, 11), ends_at: toPartyDateTimeIso(date, 13), arrival_cutoff: toPartyDateTimeIso(date, 10), reopens_at: toPartyDateTimeIso(date, 13), morning: true };
+    // Owner's January 3 party needs exclusive play thirty minutes earlier.
+    const closing = date === '2027-01-03' ? toPartyDateTimeIso(date, 10, 30) : toPartyDateTimeIso(date, 11);
+    return { date, starts_at: closing, ends_at: toPartyDateTimeIso(date, 13), arrival_cutoff: toPartyDateTimeIso(date, 10), reopens_at: toPartyDateTimeIso(date, 13), morning: true };
   }
   // Owner-requested November 22 schedule: last arrival 1–2 PM, public close 3 PM.
   const closingHour = date === '2026-11-22' ? 15 : 16;

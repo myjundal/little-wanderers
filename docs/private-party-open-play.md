@@ -26,3 +26,8 @@ Run `node --test tests/*.test.mjs`, `npm run lint`, and `npm run build` before r
 ## January 24, 2027 morning exception
 
 The owner authorized exclusive use for the existing 10am–1pm morning booking, with Open Play unavailable 9am–2pm and reopening at 2pm. This is a one-off start-time exception, not a new rule for other morning parties. The 3–6pm Syrus party remains shared. The application and `20261219_jan24_private_morning.sql` apply the same boundaries to current and future arrival windows; pricing, invoice state, and attendance are unchanged. Morning closures show reopening notices instead of an early closing time.
+
+
+## January 3, 2027 earlier private play
+
+The owner requested Open Play departure by 10:30 AM for this morning party. The private flag still blocks new arrivals from 10 AM–1 PM, with only 9–10 AM arrivals available beforehand. Those reservations require explicit agreement to the 10:30 AM departure, including members and reschedules. Existing 10 AM reservations remain active for owner outreach. The afternoon private party and other morning parties retain their existing hours. The party booking's 10 AM setup start and 1 PM end remain unchanged.

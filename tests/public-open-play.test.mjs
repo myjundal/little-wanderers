@@ -152,3 +152,16 @@ test('morning private last arrival requires the exact 11am acknowledgment before
   await Promise.all(h.background);
  }
 });
+
+
+test('January 3 rejects missing or stale 11am consent and accepts exact 10:30am consent', async () => {
+ const block=privacy.privatePartyWindow('2027-01-03T15:00:00Z');
+ assert.equal(block.starts_at,'2027-01-03T15:30:00.000Z');
+ for(const agreement of [undefined,'2027-01-03T16:00:00.000Z',block.starts_at]) {
+  const h=harness({startsAt:'2027-01-03T14:00:00Z',privateDays:[block]});
+  const r=await h.route.POST({json:async()=>({slot_id:slotId,children:[{id:'child'}],payment_choice:'counter',private_closing_confirmed_at:agreement})});
+  assert.equal(r.status,agreement===block.starts_at?200:409);
+  assert.equal(h.writes.length,agreement===block.starts_at?1:0);
+  await Promise.all(h.background);
+ }
+});
