@@ -5,20 +5,21 @@ import { PGlite } from '@electric-sql/pglite';
 import { loadModule } from './helpers/class-preregistration-harness.mjs';
 const policy=loadModule('src/lib/open-play-reservations.ts');
 const config=loadModule('src/lib/party-config.ts');
-const migration=fs.readFileSync('db/migrations/20261228_open_play_capacity_57_64.sql','utf8');
+const previousMigration=fs.readFileSync('db/migrations/20261228_open_play_capacity_57_64.sql','utf8');
+const migration=fs.readFileSync('db/migrations/20261229_open_play_midday_capacity.sql','utf8');
 const iso=(date,h)=>config.toPartyDateTimeIso(date,h);
 
 test('normal capacities use Eastern day/hour from December 29, including DST, weekends and year boundaries',()=>{
  for(const [date,expected] of [
-  ['2026-12-29',[10,10,7,6,6,6,6,6]],
-  ['2027-01-02',[10,10,8,8,7,7,7,7]],
-  ['2027-01-03',[10,10,8,8,7,7,7,7]],
-  ['2027-03-14',[10,10,8,8,7,7,7,7]],
-  ['2027-03-15',[10,10,7,6,6,6,6,6]],
-  ['2027-11-07',[10,10,8,8,7,7,7,7]],
+  ['2026-12-29',[10,10,9,8,8,8,6,6]],
+  ['2027-01-02',[10,10,9,8,8,8,7,7]],
+  ['2027-01-03',[10,10,9,8,8,8,7,7]],
+  ['2027-03-14',[10,10,9,8,8,8,7,7]],
+  ['2027-03-15',[10,10,9,8,8,8,6,6]],
+  ['2027-11-07',[10,10,9,8,8,8,7,7]],
  ]){
   const actual=Array.from({length:8},(_,i)=>policy.defaultOpenPlayCapacity(iso(date,i+9)));
-  assert.deepEqual(actual,expected,date);assert.equal(actual.reduce((a,b)=>a+b),date==='2026-12-29'||date==='2027-03-15'?57:64);
+  assert.deepEqual(actual,expected,date);assert.equal(actual.reduce((a,b)=>a+b),date==='2026-12-29'||date==='2027-03-15'?65:67);
  }
  assert.equal(policy.defaultOpenPlayCapacity(iso('2026-12-28',9)),6);
  assert.equal(policy.defaultOpenPlayCapacity(iso('2026-12-28',16)),6);
@@ -44,18 +45,23 @@ test('migration preserves history, manual limits, closures and bookings; party c
  const caps=async d=>(await db.query('select capacity_children as cap from open_play_reservation_slots where id between $1 and $2 order by id',[d*100+9,d*100+16])).rows.map(r=>r.cap);
  const reservations=(await db.query('select * from open_play_reservations')).rows;
  const preserved=(await db.query('select * from open_play_reservation_slots where id in (1,410,411,412) order by id')).rows;
+ await db.exec(previousMigration);
+ // An explicitly configured midday limit must survive the increase.
+ await db.exec("update open_play_reservation_slots set capacity_children=5 where id=413;");
+ const custom=(await db.query("select * from open_play_reservation_slots where id=413")).rows;
  await db.exec(migration);
- assert.deepEqual(await caps(5),[4,3,3,3,7,4,3,3]);
- assert.deepEqual(await caps(6),[10,10,8,8,7,7,7,7]);
+ assert.deepEqual((await db.query("select * from open_play_reservation_slots where id=413")).rows,custom);
+ assert.deepEqual(await caps(5),[4,3,3,3,8,4,3,3]);
+ assert.deepEqual(await caps(6),[10,10,9,8,8,8,7,7]);
  assert.deepEqual((await db.query('select * from open_play_reservation_slots where id in (1,410,411,412) order by id')).rows,preserved);
  assert.deepEqual((await db.query('select * from open_play_reservations')).rows,reservations);
  assert.equal((await db.query('select party_base_capacity_children b from open_play_reservation_slots where id=510')).rows[0].b,10);
  await db.exec("update party_bookings set status='cancelled';");
- assert.deepEqual(await caps(5),[10,10,8,8,7,7,7,7]);
+ assert.deepEqual(await caps(5),[10,10,9,8,8,8,7,7]);
  await db.exec("insert into party_bookings values(3,'2030-01-06T10:00-05','2030-01-06T13:00-05','early_access_hold',true);");
- assert.deepEqual(await caps(6),[10,3,3,3,7,7,7,7]);
+ assert.deepEqual(await caps(6),[10,3,3,3,8,8,7,7]);
  await db.exec("update party_bookings set status='cancelled' where id=3;");
- assert.deepEqual(await caps(6),[10,10,8,8,7,7,7,7]);
+ assert.deepEqual(await caps(6),[10,10,9,8,8,8,7,7]);
  // Omitted default is date-aware; explicit lower owner limit remains an override.
  await db.exec("insert into open_play_reservation_slots(id,starts_at,ends_at) values(701,'2030-07-06T10:00-04','2030-07-06T11:00-04'); insert into open_play_reservation_slots(id,starts_at,ends_at,capacity_children) values(702,'2030-07-06T11:00-04','2030-07-06T12:00-04',2);");
  assert.equal((await db.query('select capacity_children c from open_play_reservation_slots where id=701')).rows[0].c,10);
