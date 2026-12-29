@@ -90,8 +90,12 @@ test('January 3 public calendar and booking notice show 10:30am departure',async
  const slots=await loadPublicOpenPlaySlots(admin);
  assert.equal(slots[0].closing_at,'2027-01-03T15:30:00.000Z');
  assert.match(slots[0].booking_notice,/leave by 10:30 AM/);
+ assert.equal(slots[0].reopens_at,undefined);
+ assert.match(slots[0].booking_notice,/No afternoon Open Play/);
+ assert.doesNotMatch(slots[0].booking_notice,/resumes/);
  const Calendar=loadModule('src/components/soft-opening/PublicOpenPlayCalendar.tsx',{'@/lib/open-play-reservations':constants,react:React,'next/link':'a','./public-open-play.module.css':{}},{React,Intl}).default;
  const html=renderToStaticMarkup(React.createElement(Calendar,{slots}));
- assert.match(html,/Please leave by 10:30 AM/);
+ assert.match(html,/Open Play ends at 10:30 AM/);
+ assert.doesNotMatch(html,/Open Play resumes/);
  assert.doesNotMatch(html,/leave by 11 AM/);
 });
