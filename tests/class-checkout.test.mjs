@@ -51,12 +51,43 @@ async function theatreFixture(t, kind='theatre') {
  const sessions=program[`JANUARY_${kind.toUpperCase()}_SESSIONS`],title=program[`JANUARY_${kind.toUpperCase()}_TITLE`];
  for(const session of sessions) await h.db.query(
   "insert into classes(id,title,status,price_cents,capacity,start_time) values($1,$2,'scheduled',$4,8,$3)",
-  [session.id,title,session.start_time,kind==='ballet'?2500:3000]);
+  [session.id,title,session.start_time,['ballet','spanish'].includes(kind)?2500:3000]);
  const ids=sessions.map(row=>row.id);
  const start=(personId=h.child,selected=ids)=>h.flow.startClassCheckout(h.admin,{householdId:h.family,userId:h.user,
   request:h.flow.classCheckoutRequest({person_id:personId,items:selected.map(class_id=>({class_id}))})});
  return {...h,program,ids,start};
 }
+
+test('Spanish three-date $75 payment confirms three seats and retries remain idempotent',async t=>{
+ const h=await theatreFixture(t,'spanish'),first=await h.start();
+ assert.equal(first.expected_amount_cents,7500);assert.equal(first.payload.assignments.length,3);
+ assert.equal((await h.start()).id,first.id);
+ h.pay(first);assert.equal((await h.flow.reconcileClassCheckout(h.admin,first)).status,'completed');
+ assert.equal((await h.db.query("select count(*)::int n from class_registrations where status='scheduled'")).rows[0].n,3);
+ const sibling=await h.start(h.sibling);assert.equal(sibling.expected_amount_cents,7500);
+});
+
+test('Spanish drop-ins cost $25 each, and wrong prices/dates are rejected before Square',async t=>{
+ const h=await theatreFixture(t,'spanish');
+ for(const count of [1,2,3]) {
+  const request=h.flow.classCheckoutRequest({person_id:h.child,items:h.ids.slice(0,count).map(class_id=>({class_id}))});
+  const result=await h.flow.quoteClassSelection(h.admin,{householdId:h.family,request});
+  assert.equal(result.quote.total_cents,count*2500);assert.equal(result.quote.discount_cents,0);
+ }
+ await h.db.query('update classes set price_cents=1 where id=$1',[h.ids[0]]);await assert.rejects(h.start(),/price changed/);
+ await h.db.query("update classes set price_cents=2500,start_time='2027-01-04T15:30:00Z' where id=$1",[h.ids[0]]);await assert.rejects(h.start(),/available upcoming/);
+ assert.equal(h.requests.length,0);
+});
+
+test('Spanish series capacity blocks the ninth child before a payment is created',async t=>{
+ const h=await theatreFixture(t,'spanish');
+ for(const id of h.ids)for(let i=0;i<7;i++)await h.db.query("insert into class_registrations(class_id,person_id,household_id,status) values($1,$2,$3,'scheduled')",[id,crypto.randomUUID(),crypto.randomUUID()]);
+ await h.start();
+ const family=crypto.randomUUID(),child=crypto.randomUUID();
+ await h.db.query('insert into households(id) values($1)',[family]);await h.db.query("insert into people(id,household_id,role) values($1,$2,'child')",[child,family]);
+ await assert.rejects(h.flow.startClassCheckout(h.admin,{householdId:family,userId:h.user,request:h.flow.classCheckoutRequest({person_id:child,items:h.ids.map(class_id=>({class_id}))})}),/enough seats/);
+ assert.equal(h.requests.filter(row=>row.method==='POST').length,1);
+});
 
 test('January Ballet costs $100 for four dates and $90 for a confirmed same-program sibling series',async t=>{
  const h=await theatreFixture(t,'ballet'),first=await h.start();

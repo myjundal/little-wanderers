@@ -38,6 +38,7 @@ export function loadModule(filename, mocks = {}, globals = {}) {
       if (!(name in mocks) && name === '@/lib/january-theatre') return loadModule('src/lib/january-theatre.ts');
       if (!(name in mocks) && name === '@/lib/january-music') return loadModule('src/lib/january-music.ts');
       if (!(name in mocks) && name === '@/lib/january-ballet') return loadModule('src/lib/january-ballet.ts');
+      if (!(name in mocks) && name === '@/lib/january-spanish') return loadModule('src/lib/january-spanish.ts');
       if (!(name in mocks)) throw new Error(`Unexpected import: ${name}`);
       return mocks[name];
     },

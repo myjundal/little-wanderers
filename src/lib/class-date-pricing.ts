@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { isFullJanuaryTheatreSeries, isJanuaryTheatreSession, JANUARY_THEATRE_SESSIONS } from '@/lib/january-theatre';
 import { isFullJanuaryMusicSeries, isJanuaryMusicSession, JANUARY_MUSIC_SESSIONS } from '@/lib/january-music';
 import { isFullJanuaryBalletSeries, isJanuaryBalletSession, JANUARY_BALLET_SESSIONS } from '@/lib/january-ballet';
+import { isJanuarySpanishSession } from '@/lib/january-spanish';
 
 export const BALLET_SIBLING_DISCOUNT_PERCENT = 20;
 export const isBalletClass = (title: string) => /\bballet\b/i.test(title);
@@ -16,7 +17,7 @@ export function quoteClassDates(classes: ClassDatePrice[], siblingClassIds: Set<
   const lines = classes.map(row => {
     if (!Number.isSafeInteger(row.price_cents) || row.price_cents <= 0) throw new Error('Class price needs review.');
     if ((isJanuaryTheatreSession(row) || isJanuaryMusicSession(row)) && row.price_cents !== 3000) throw new Error('Class price changed. Please contact us.');
-    if (isJanuaryBalletSession(row) && row.price_cents !== 2500) throw new Error('Class price changed. Please contact us.');
+    if ((isJanuaryBalletSession(row) || isJanuarySpanishSession(row)) && row.price_cents !== 2500) throw new Error('Class price changed. Please contact us.');
     const discount = ((theatreSeries && theatreSibling && isJanuaryTheatreSession(row))
       || (musicSeries && musicSibling && isJanuaryMusicSession(row))) ? 500
       : balletSeries && balletSibling && isJanuaryBalletSession(row) ? 250

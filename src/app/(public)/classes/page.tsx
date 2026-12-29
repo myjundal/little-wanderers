@@ -39,7 +39,15 @@ export default function ClassesPage() {
           </div>
         </article>
         <div className={styles.januaryGrid}>
-          <article className={styles.card}><span className={styles.soon}>Coming Soon</span><h3>Spanish</h3><p className={styles.details}>Ages 2–4 · Drop-off</p><p>Mondays at 10:30 AM<br />Beginning January</p><p className={styles.muted}>Exact dates to be announced</p></article>
+          <article className={styles.card}>
+            <span className={styles.confirmed}>Registration open</span><h3>Juega en Español</h3>
+            <p className={styles.details}>Ages 2–4 · Drop-off · 8 children per class</p>
+            <p><strong>Mondays 10:30–11:00 AM</strong><br />January 11, 18 &amp; 25, 2027 · Eastern</p>
+            <p>30-minute class with Señora Lauren. Explore Spanish through stories, movement, games and hands-on creative activities.</p>
+            <dl className={styles.prices}><div><dt>Three-class series</dt><dd>$75</dd></div><div><dt>Drop-in</dt><dd>$25</dd></div></dl>
+            <Link className={styles.registration} href="/landing/classschedule#class-date-booking">Register &amp; pay</Link>
+            <p className={styles.muted}>Choose the three-class series or individual dates. Payment confirms your seat.</p>
+          </article>
           <article className={styles.card}>
             <span className={styles.confirmed}>Registration open</span><h3>PreK+ Ballet</h3>
             <p className={styles.details}>Ages 3–5 · Drop-off · 8 children per class</p>

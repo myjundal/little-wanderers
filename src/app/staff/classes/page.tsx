@@ -1,5 +1,3 @@
-import InstructorAssignments from '@/components/staff/InstructorAssignments';
-import JanuarySeriesAdmin from '@/components/classes/JanuarySeriesAdmin';
 import { getCurrentUserRole } from '@/lib/authz';
 import StaffDashboard from '@/components/staff/StaffDashboard';
 import StaffToolNav from '@/components/staff/StaffToolNav';
@@ -15,14 +13,12 @@ export default async function StaffClassesPage() {
         <div>
           <p style={{ margin: 0, color: '#7a63a5', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em' }}>Little Wanderers operator tools</p>
           <h1 style={{ margin: '8px 0 0', color: '#4f3f82' }}>Class Management</h1>
-          <p style={{ margin: '8px 0 0', color: '#6d6480' }}>Signed in with role: <strong>{role ?? 'unknown'}</strong></p>
+          <p style={{ margin: '8px 0 0', color: '#6d6480' }}>View class registrations and attendance.</p>
         </div>
         <StaffToolNav active="classes" />
       </div>
 
-      {role === 'owner' && <JanuarySeriesAdmin />}
       <StaffDashboard view="classes" canManageClasses={role === 'owner'} />
-      {(role === 'owner') && <InstructorAssignments />}
     </main>
   );
 }

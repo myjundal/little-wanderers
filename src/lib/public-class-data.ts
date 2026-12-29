@@ -57,7 +57,7 @@ const readPublicClasses = unstable_cache(async (): Promise<PublicClassItem[]> =>
     schedule_note: item.schedule_note ?? null,
     schedule_label: item.schedule_label ?? null,
   }));
-}, ['public-class-catalog-v8'], { revalidate: 300, tags: ['public-class-catalog'] });
+}, ['public-class-catalog-v9'], { revalidate: 300, tags: ['public-class-catalog'] });
 
 // Share metadata only. Seat counts stay live, and API failures must propagate.
 export async function getPublicClassCatalog(limit = 200): Promise<PublicClassItem[]> {
