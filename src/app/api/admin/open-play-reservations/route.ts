@@ -68,7 +68,7 @@ function easternDayBoundary(value: string, nextDay = false): Date | null {
   return new Date(toPartyDateTimeIso(day.toISOString().slice(0, 10), 0));
 }
 
-export async function GET(req?: Request) {
+export async function GET(req: Request) {
   const context = await requireStaffContext();
   if (!context.ok) return context.response;
 
