@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 import ts from 'typescript';
 function load(file, mocks = {}) {
+ mocks = { '@/lib/batched-query': file.endsWith('/batched-query.ts') ? {} : load('src/lib/batched-query.ts'), ...mocks };
  const exports={};const source=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020}}).outputText;
  vm.runInNewContext(source,{exports,require:n=>{if(!(n in mocks))throw Error(n);return mocks[n]},Response,Date,Set,Map});return exports;
 }
