@@ -18,6 +18,8 @@ type Props = {
   onSlotSelect?: (slot: CalendarSlot) => void;
   visibleWeekdays?: number[];
   initialMonth?: string;
+  visibleMonth?: string;
+  onMonthChange?: (month: string) => void;
   showMonthPicker?: boolean;
   maxVisibleSlotsPerDay?: number;
   formatSlotPillLabel?: (slot: CalendarSlot) => string;
@@ -92,6 +94,8 @@ export default function AvailabilityCalendar({
   onSlotSelect,
   visibleWeekdays,
   initialMonth,
+  visibleMonth,
+  onMonthChange,
   showMonthPicker = false,
   maxVisibleSlotsPerDay = 2,
   formatSlotPillLabel,
@@ -101,7 +105,7 @@ export default function AvailabilityCalendar({
   onDaySelect,
   selectedDay,
 }: Props) {
-  const [cursor, setCursor] = useState(() => {
+  const [localCursor, setCursor] = useState(() => {
     if (initialMonth) {
       const [year, month] = initialMonth.split('-').map(Number);
       if (year && month) return new Date(year, month - 1, 1);
@@ -109,6 +113,11 @@ export default function AvailabilityCalendar({
     const [year, month] = ymd(new Date(), timeZone).split('-').map(Number);
     return new Date(year, month - 1, 1);
   });
+  const cursor = useMemo(() => visibleMonth ? new Date(Number(visibleMonth.slice(0, 4)), Number(visibleMonth.slice(5, 7)) - 1, 1) : localCursor, [visibleMonth, localCursor]);
+  const changeMonth = (next: Date) => {
+    setCursor(next);
+    onMonthChange?.(`${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`);
+  };
   const monthValue = `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}`;
   // Cursor is a calendar month, not an instant. Format its date parts without
   // converting local midnight into the previous UTC month in eastern time zones.
@@ -221,7 +230,7 @@ export default function AvailabilityCalendar({
               fontSize: 18,
               boxShadow: '0 4px 10px rgba(129, 95, 186, 0.16)',
             }}
-            onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}
+            onClick={() => changeMonth(new Date(cursor.getFullYear(), cursor.getMonth() - 1, 1))}
           >
             ‹
           </button>
@@ -230,7 +239,7 @@ export default function AvailabilityCalendar({
             value={monthValue}
             onChange={event => {
               const [year, month] = event.target.value.split('-').map(Number);
-              setCursor(new Date(year, month - 1, 1));
+              changeMonth(new Date(year, month - 1, 1));
             }}
             style={{ flex: 1, minWidth: 0, minHeight: 44, padding: '8px 10px', border: '1px solid #d4b9fb', borderRadius: 12, background: '#fff', color: '#4f3f82', font: 'inherit', fontSize: 14, fontWeight: 700 }}
           >
@@ -255,7 +264,7 @@ export default function AvailabilityCalendar({
               fontSize: 18,
               boxShadow: '0 4px 10px rgba(129, 95, 186, 0.16)',
             }}
-            onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}
+            onClick={() => changeMonth(new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1))}
           >
             ›
           </button>
