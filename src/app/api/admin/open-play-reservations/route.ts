@@ -1,4 +1,5 @@
 import { loadAllOpenPlaySlots } from '@/lib/open-play-reservations';
+import { readBatchedIds } from '@/lib/batched-query';
 import { readPrivatePartyDays, overlapsPrivateParty } from '@/lib/private-party-open-play';
 import { getWaiverStatus, WAIVER_STATUS_SELECT } from '@/lib/waivers';
 import { requireStaffContext, requireOwnerContext } from '@/lib/authz';
@@ -79,10 +80,10 @@ export async function GET() {
         .eq('is_soft_opening', true)
         .gte('starts_at', SOFT_OPENING_START)
         .order('starts_at', { ascending: true })),
-      context.admin
+      loadAllOpenPlaySlots(context.admin
         .from('open_play_reservations')
         .select(`${OPEN_PLAY_RESERVATION_SELECT}, slot:open_play_reservation_slots(${OPEN_PLAY_SLOT_SELECT})`)
-        .order('created_at', { ascending: false }),
+        .order('created_at', { ascending: false }).order('id')),
     ]);
 
     if (slotsRes.error) throw new Error(slotsRes.error.message);
@@ -102,9 +103,9 @@ export async function GET() {
 
     if (householdIds.length > 0) {
       const [householdsRes, peopleRes, waiversRes] = await Promise.all([
-        context.admin.from('households').select('id,name,email,phone').in('id', householdIds),
-        context.admin.from('people').select('id,household_id,first_name,last_name,role').in('household_id', householdIds).order('created_at', { ascending: true }),
-        context.admin.from('waivers').select(`household_id,${WAIVER_STATUS_SELECT}`).in('household_id', householdIds),
+        readBatchedIds(householdIds, ids => context.admin.from('households').select('id,name,email,phone').in('id', ids).order('id')),
+        readBatchedIds(householdIds, ids => context.admin.from('people').select('id,household_id,first_name,last_name,role').in('household_id', ids).order('created_at', { ascending: true }).order('id')),
+        readBatchedIds(householdIds, ids => context.admin.from('waivers').select(`household_id,${WAIVER_STATUS_SELECT}`).in('household_id', ids).order('id')),
       ]);
 
       if (householdsRes.error) throw new Error(householdsRes.error.message);
