@@ -145,6 +145,7 @@ export default function OpenPlayReservationsAdmin({ canManage, onCheckIn, onRese
   const [slots, setSlots] = useState<Slot[]>([]);
   const [reservations, setReservations] = useState<Reservation[]>([]);
   const [message, setMessage] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [selectedDate, setSelectedDate] = useState(() => {
@@ -164,10 +165,9 @@ export default function OpenPlayReservationsAdmin({ canManage, onCheckIn, onRese
       if (!res.ok || !json.ok) throw new Error(json.error ?? 'Could not load Open Play reservations.');
       setSlots(json.slots ?? []);
       setReservations(json.reservations ?? []);
+      setLoadError(null);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : 'Could not load Open Play reservations.');
-      setSlots([]);
-      setReservations([]);
+      setLoadError(error instanceof Error ? error.message : 'Could not load Open Play reservations.');
     } finally { setLoading(false); }
   }, []);
 
@@ -305,6 +305,7 @@ export default function OpenPlayReservationsAdmin({ canManage, onCheckIn, onRese
         </p>
       )}
 
+      {loadError && arrivalSlots.length > 0 && <p role="alert">Refresh failed. Showing the previous reservations. <button type="button" onClick={() => void load()}>Try again</button></p>}
       <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 12 }}>
         {[
           ['Active reservations', allTotals.reservations],
@@ -323,10 +324,16 @@ export default function OpenPlayReservationsAdmin({ canManage, onCheckIn, onRese
         <section style={{ border: '1px solid #e8dfef', borderRadius: 18, background: '#fffdf9', padding: 16 }}>
           <p style={{ margin: 0, color: '#6d6480' }}>Loading Open Play reservations...</p>
         </section>
+      ) : loadError && arrivalSlots.length === 0 ? (
+        <section role="alert" style={{ border: '1px solid #f0d89b', borderRadius: 18, background: '#fff8e6', padding: 16 }}>
+          <strong>Could not load Open Play reservations.</strong>
+          <p>{loadError}</p>
+          <button type="button" onClick={() => void load()}>Try again</button>
+        </section>
       ) : arrivalSlots.length === 0 ? (
         <section style={{ border: '1px solid #f0d89b', borderRadius: 18, background: '#fff8e6', padding: 16 }}>
           <strong style={{ color: '#6b4d12' }}>No Open Play windows yet.</strong>
-          <p style={{ margin: '8px 0 0', color: '#6d6480' }}>Seed the November–December Open Play windows in Supabase first.</p>
+          <p style={{ margin: '8px 0 0', color: '#6d6480' }}>No arrival windows are available to display.</p>
         </section>
       ) : (
         <AvailabilityCalendar
