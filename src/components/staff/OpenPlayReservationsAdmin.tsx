@@ -2,7 +2,7 @@
 
 import { startVisiblePolling } from '@/lib/visible-polling';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isOpenPlayArrivalAvailable, SOFT_OPENING_START_DATE } from '@/lib/open-play-reservations';
 import AvailabilityCalendar, { type CalendarSlot } from '@/components/calendar/AvailabilityCalendar';
 import { reservationAdmissionLabel, type ReservationAdmissionStatus } from '@/lib/admission-payment-status';
@@ -49,7 +49,10 @@ type AdminResponse = {
   error?: string;
   slots?: Slot[];
   reservations?: Reservation[];
+  calendar_reservations?: CalendarReservation[];
 };
+
+type CalendarReservation = Pick<Reservation, 'id' | 'slot_id' | 'child_count' | 'adult_count' | 'status'> & { slot?: { starts_at: string } | null };
 
 type SlotActionInput = {
   status: 'open' | 'closed';
@@ -125,7 +128,7 @@ function statusColor(status: Reservation['status']) {
   return '#8a3f6b';
 }
 
-function reservationTotals(items: Reservation[]) {
+function reservationTotals(items: Pick<Reservation, 'status' | 'child_count' | 'adult_count'>[]) {
   return items
     .filter((item) => item.status !== 'cancelled')
     .reduce(
@@ -144,6 +147,8 @@ type Props = { canManage: boolean; onCheckIn: (householdId: string) => void; onR
 export default function OpenPlayReservationsAdmin({ canManage, onCheckIn, onReservationsChange, checkedInFamilyIds = [] }: Props) {
   const [slots, setSlots] = useState<Slot[]>([]);
   const [reservations, setReservations] = useState<Reservation[]>([]);
+  const [calendarReservations, setCalendarReservations] = useState<CalendarReservation[]>([]);
+  const requestState = useRef({ id: 0 }).current;
   const [message, setMessage] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -158,32 +163,37 @@ export default function OpenPlayReservationsAdmin({ canManage, onCheckIn, onRese
   const [updateScope, setUpdateScope] = useState<UpdateScope>('window');
 
   const load = useCallback(async () => {
+    const currentRequest = ++requestState.id;
     setLoading(true);
     try {
-      const res = await fetch('/api/admin/open-play-reservations', { cache: 'no-store' });
+      const res = await fetch(`/api/admin/open-play-reservations?date=${encodeURIComponent(selectedDate)}`, { cache: 'no-store' });
       const json = (await res.json().catch(() => ({}))) as AdminResponse;
+      if (currentRequest !== requestState.id) return;
       if (!res.ok || !json.ok) throw new Error(json.error ?? 'Could not load Open Play reservations.');
       setSlots(json.slots ?? []);
       setReservations(json.reservations ?? []);
+      setCalendarReservations(json.calendar_reservations ?? json.reservations ?? []);
       setLoadError(null);
     } catch (error) {
+      if (currentRequest !== requestState.id) return;
       setLoadError(error instanceof Error ? error.message : 'Could not load Open Play reservations.');
-    } finally { setLoading(false); }
-  }, []);
+    } finally { if (currentRequest === requestState.id) setLoading(false); }
+  }, [selectedDate, requestState]);
 
   useEffect(() => {
-    return startVisiblePolling(load, 60000);
-  }, [load]);
+    const stop = startVisiblePolling(load, 60000);
+    return () => { stop(); requestState.id++; };
+  }, [load, requestState]);
 
   const reservationsBySlot = useMemo(() => {
-    const map = new Map<string, Reservation[]>();
-    reservations.forEach((reservation) => {
+    const map = new Map<string, CalendarReservation[]>();
+    calendarReservations.forEach((reservation) => {
       const list = map.get(reservation.slot_id) ?? [];
       list.push(reservation);
       map.set(reservation.slot_id, list);
     });
     return map;
-  }, [reservations]);
+  }, [calendarReservations]);
 
   const arrivalSlots = useMemo(() => slots.filter(isOpenPlayArrivalAvailable), [slots]);
   const selectedDaySlots = useMemo(
@@ -217,12 +227,14 @@ export default function OpenPlayReservationsAdmin({ canManage, onCheckIn, onRese
     };
   }), [reservationsBySlot, arrivalSlots]);
 
-  const selectedDayReservations = useMemo(() => reservations
-    .filter((reservation) => slots.some((slot) => slot.id === reservation.slot_id && easternYmd(slot.starts_at) === selectedDate))
-    .sort((a, b) => new Date(a.slot?.starts_at ?? a.created_at).getTime() - new Date(b.slot?.starts_at ?? b.created_at).getTime()), [reservations, slots, selectedDate]);
+  const selectedDayReservations = useMemo(() => {
+    const daySlotIds = new Set(slots.filter(slot => easternYmd(slot.starts_at) === selectedDate).map(slot => slot.id));
+    return reservations.filter(reservation => daySlotIds.has(reservation.slot_id))
+      .sort((a, b) => new Date(a.slot?.starts_at ?? a.created_at).getTime() - new Date(b.slot?.starts_at ?? b.created_at).getTime());
+  }, [reservations, slots, selectedDate]);
   const selectedDayTotals = reservationTotals(selectedDayReservations);
   const selectedSlotReservations = selectedDayReservations.filter(reservation => reservation.slot_id === selectedSlot?.id);
-  const allTotals = reservationTotals(reservations);
+  const allTotals = reservationTotals(calendarReservations);
 
   useEffect(() => {
     if (selectedSlot?.id !== selectedSlotId) setSelectedSlotId(selectedSlot?.id ?? '');
@@ -308,7 +320,7 @@ export default function OpenPlayReservationsAdmin({ canManage, onCheckIn, onRese
       {loadError && arrivalSlots.length > 0 && <p role="alert">Refresh failed. Showing the previous reservations. <button type="button" onClick={() => void load()}>Try again</button></p>}
       <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 12 }}>
         {[
-          ['Active reservations', allTotals.reservations],
+          ['This month’s reservations', allTotals.reservations],
           ['Children expected', allTotals.children],
           ['Adults expected', allTotals.adults],
           ['Total guests', allTotals.total],
@@ -320,7 +332,7 @@ export default function OpenPlayReservationsAdmin({ canManage, onCheckIn, onRese
         ))}
       </section>
 
-      {loading ? (
+      {loading && slots.length === 0 ? (
         <section style={{ border: '1px solid #e8dfef', borderRadius: 18, background: '#fffdf9', padding: 16 }}>
           <p style={{ margin: 0, color: '#6d6480' }}>Loading Open Play reservations...</p>
         </section>
@@ -330,16 +342,11 @@ export default function OpenPlayReservationsAdmin({ canManage, onCheckIn, onRese
           <p>{loadError}</p>
           <button type="button" onClick={() => void load()}>Try again</button>
         </section>
-      ) : arrivalSlots.length === 0 ? (
-        <section style={{ border: '1px solid #f0d89b', borderRadius: 18, background: '#fff8e6', padding: 16 }}>
-          <strong style={{ color: '#6b4d12' }}>No Open Play windows yet.</strong>
-          <p style={{ margin: '8px 0 0', color: '#6d6480' }}>No arrival windows are available to display.</p>
-        </section>
       ) : (
         <AvailabilityCalendar
           title="Open Play reservation calendar"
-          subtitle="Select a date to review its reservations and arrival windows."
-          reservationDays={[...new Set(reservations.filter(r => r.status !== 'cancelled' && r.slot).map(r => easternYmd(r.slot!.starts_at)))]}
+          subtitle={arrivalSlots.length ? 'Select a date to review its reservations and arrival windows.' : 'No arrival windows for this month. Choose another month or date.'}
+          reservationDays={[...new Set(calendarReservations.filter(r => r.status !== 'cancelled' && r.slot).map(r => easternYmd(r.slot!.starts_at)))]}
           selectedDay={selectedDate}
           onDaySelect={date => { setSelectedDate(date); setSelectedSlotId(''); }}
           slots={calendarSlots}
@@ -349,6 +356,8 @@ export default function OpenPlayReservationsAdmin({ canManage, onCheckIn, onRese
           }}
           selectableStatuses={['available', 'booked', 'full', 'closed']}
           initialMonth={selectedDate.slice(0, 7)}
+          visibleMonth={selectedDate.slice(0, 7)}
+          onMonthChange={month => { setSelectedDate(`${month}-01`); setSelectedSlotId(''); }}
           maxVisibleSlotsPerDay={8}
           formatSlotPillLabel={(slot) => slot.label}
           timeZone="America/New_York"
@@ -389,7 +398,7 @@ export default function OpenPlayReservationsAdmin({ canManage, onCheckIn, onRese
 
       <section id="open-play-window-reservations" aria-live="polite" style={{ display: 'grid', gap: 12 }}>
         <h2 style={{ margin: 0, color: '#4f3f82' }}>Reservations for {selectedDate}{selectedSlot ? ` · ${formatWindow(selectedSlot.starts_at, selectedSlot.ends_at)}` : ''}</h2>
-        {selectedSlotReservations.length === 0 ? (
+        {loading ? <p role="status">Loading reservations for {selectedDate}...</p> : selectedSlotReservations.length === 0 ? (
           <article style={{ border: '1px solid #e8dfef', borderRadius: 16, background: '#fffdf9', padding: 16, color: '#6d6480' }}>
             No reservations or cancellations for this time window yet.
           </article>

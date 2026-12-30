@@ -3,7 +3,7 @@ import { readBatchedIds } from '@/lib/batched-query';
 import { readPrivatePartyDays, overlapsPrivateParty } from '@/lib/private-party-open-play';
 import { getWaiverStatus, WAIVER_STATUS_SELECT } from '@/lib/waivers';
 import { requireStaffContext, requireOwnerContext } from '@/lib/authz';
-import { toPartyDateTimeIso } from '@/lib/party-config';
+import { getPartyDateKey, toPartyDateTimeIso } from '@/lib/party-config';
 import { getReservationAdmissionStatuses } from '@/lib/reservation-admission-status';
 import { squareEnvironment } from '@/lib/square-client';
 import {
@@ -68,45 +68,62 @@ function easternDayBoundary(value: string, nextDay = false): Date | null {
   return new Date(toPartyDateTimeIso(day.toISOString().slice(0, 10), 0));
 }
 
-export async function GET() {
+export async function GET(req?: Request) {
   const context = await requireStaffContext();
   if (!context.ok) return context.response;
 
   try {
-    const [slotsRes, reservationsRes] = await Promise.all([
+    const date = (req ? new URL(req.url).searchParams.get('date') : null) ?? getPartyDateKey(new Date());
+    const dayStart = easternDayBoundary(date), dayEnd = easternDayBoundary(date, true);
+    if (!dayStart || !dayEnd) return Response.json({ ok: false, error: 'Choose a valid date.' }, { status: 400, headers: NO_STORE_HEADERS });
+    const monthStart = toPartyDateTimeIso(`${date.slice(0, 7)}-01`, 0);
+    const nextMonth = new Date(`${date.slice(0, 7)}-01T12:00:00Z`);
+    nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
+    const monthEnd = toPartyDateTimeIso(nextMonth.toISOString().slice(0, 10), 0);
+    const [slotsRes, reservationsRes, calendarRes] = await Promise.all([
       loadAllOpenPlaySlots(context.admin
         .from('open_play_reservation_slots')
         .select(OPEN_PLAY_SLOT_SELECT)
         .eq('is_soft_opening', true)
         .gte('starts_at', SOFT_OPENING_START)
+        .gte('starts_at', monthStart).lt('starts_at', monthEnd)
         .order('starts_at', { ascending: true })),
       loadAllOpenPlaySlots(context.admin
         .from('open_play_reservations')
-        .select(`${OPEN_PLAY_RESERVATION_SELECT}, slot:open_play_reservation_slots(${OPEN_PLAY_SLOT_SELECT})`)
+        .select(`${OPEN_PLAY_RESERVATION_SELECT}, slot:open_play_reservation_slots!inner(${OPEN_PLAY_SLOT_SELECT})`)
+        .gte('slot.starts_at', dayStart.toISOString()).lt('slot.starts_at', dayEnd.toISOString())
         .order('created_at', { ascending: false }).order('id')),
+      loadAllOpenPlaySlots(context.admin.from('open_play_reservations')
+        .select('id,slot_id,child_count,adult_count,status,slot:open_play_reservation_slots!inner(starts_at)')
+        .gte('slot.starts_at', monthStart).lt('slot.starts_at', monthEnd).order('id')),
     ]);
 
     if (slotsRes.error) throw new Error(slotsRes.error.message);
     if (reservationsRes.error) throw new Error(reservationsRes.error.message);
+    if (calendarRes.error) throw new Error(calendarRes.error.message);
 
-    const privatePartyDays = await readPrivatePartyDays(context.admin, slotsRes.data ?? []);
+    const householdIds = [...new Set((reservationsRes.data ?? []).map((item) => item.household_id as string).filter(Boolean))];
+    const [privatePartyDays, admission, familyData] = await Promise.all([
+      readPrivatePartyDays(context.admin, slotsRes.data ?? []),
+      getReservationAdmissionStatuses(context.admin, reservationsRes.data ?? [], squareEnvironment()),
+      Promise.all([
+        readBatchedIds(householdIds, ids => context.admin.from('households').select('id,name,email,phone').in('id', ids).order('id')),
+        readBatchedIds(householdIds, ids => context.admin.from('people').select('id,household_id,first_name,last_name,role').in('household_id', ids).order('created_at', { ascending: true }).order('id')),
+        readBatchedIds(householdIds, ids => context.admin.from('waivers').select(`household_id,${WAIVER_STATUS_SELECT}`).in('household_id', ids).order('id')),
+      ]),
+    ]);
     const effectiveSlots = (slotsRes.data ?? []).map(slot => ({ ...slot,
       is_private_party_blocked: overlapsPrivateParty(slot, privatePartyDays),
       status: overlapsPrivateParty(slot, privatePartyDays) ? 'closed' : slot.status,
     }));
 
-    const householdIds = [...new Set((reservationsRes.data ?? []).map((item) => item.household_id as string).filter(Boolean))];
     let waiverRows: Array<{ household_id: string; signed_at?: string | null; signed_date?: string | null; waiver_expires_at?: string | null; waiver_version?: string | null; covered_person_ids?: string[] | null }> = [];
     const childIdsByHousehold = new Map<string, string[]>();
     const peopleByHousehold = new Map<string, string[]>();
     let householdsById = new Map<string, { name: string | null; email: string | null; phone: string | null }>();
 
     if (householdIds.length > 0) {
-      const [householdsRes, peopleRes, waiversRes] = await Promise.all([
-        readBatchedIds(householdIds, ids => context.admin.from('households').select('id,name,email,phone').in('id', ids).order('id')),
-        readBatchedIds(householdIds, ids => context.admin.from('people').select('id,household_id,first_name,last_name,role').in('household_id', ids).order('created_at', { ascending: true }).order('id')),
-        readBatchedIds(householdIds, ids => context.admin.from('waivers').select(`household_id,${WAIVER_STATUS_SELECT}`).in('household_id', ids).order('id')),
-      ]);
+      const [householdsRes, peopleRes, waiversRes] = familyData;
 
       if (householdsRes.error) throw new Error(householdsRes.error.message);
       if (waiversRes.error) throw new Error('Unable to verify family waivers.');
@@ -130,7 +147,6 @@ export async function GET() {
       });
     }
 
-    const admission = await getReservationAdmissionStatuses(context.admin, reservationsRes.data ?? [], squareEnvironment());
     const reservations = (reservationsRes.data ?? []).map((reservation) => {
       const household = householdsById.get(reservation.household_id as string) ?? null;
       const waiver = getWaiverStatus(waiverRows.filter(w => w.household_id === reservation.household_id), new Date(), reservation.child_ids?.length ? reservation.child_ids : childIdsByHousehold.get(reservation.household_id) ?? []);
@@ -145,7 +161,7 @@ export async function GET() {
       };
     });
 
-    return Response.json({ ok: true, slots: effectiveSlots, reservations }, { headers: NO_STORE_HEADERS });
+    return Response.json({ ok: true, date, slots: effectiveSlots, reservations, calendar_reservations: calendarRes.data ?? [] }, { headers: NO_STORE_HEADERS });
   } catch (e: unknown) {
     const rawMessage = e instanceof Error ? e.message : 'unknown error';
     const status = isMissingOpenPlayReservationTable(rawMessage) ? 503 : 500;

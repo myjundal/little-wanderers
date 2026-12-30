@@ -17,3 +17,14 @@ test('Open Play shades the entire booked day pink, keeps other days white and re
 test('other calendars retain their original slot rendering',()=>{
  const html=renderToStaticMarkup(Calendar({title:'Parties',slots:[],initialMonth:'2026-11'}));assert.match(html,/My booking/);
 });
+
+test('controlled calendar month follows selected dates and reports previous, next and picker navigation',()=>{
+ const changed=[];
+ const tree=Calendar({title:'Open Play',initialMonth:'2026-11',visibleMonth:'2027-01',showMonthPicker:true,slots:[],onMonthChange:month=>changed.push(month)});
+ const nodes=[];const walk=n=>{if(Array.isArray(n))return n.forEach(walk);if(!React.isValidElement(n))return;nodes.push(n);walk(n.props.children)};walk(tree);
+ assert.equal(nodes.find(n=>n.props['aria-label']==='Choose calendar month').props.value,'2027-01');
+ nodes.find(n=>n.props['aria-label']==='Previous month').props.onClick();
+ nodes.find(n=>n.props['aria-label']==='Next month').props.onClick();
+ nodes.find(n=>n.props['aria-label']==='Choose calendar month').props.onChange({target:{value:'2027-06'}});
+ assert.deepEqual(changed,['2026-12','2027-02','2027-06']);
+});

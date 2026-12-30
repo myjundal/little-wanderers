@@ -5,11 +5,12 @@ import { loadModule } from './helpers/class-preregistration-harness.mjs';
 
 const slot = { id: 'slot', label: 'Open Play', starts_at: '2026-10-29T14:00:00Z', ends_at: '2026-10-29T16:00:00Z', capacity_children: 10, capacity_total: 30, status: 'open' };
 const booking = { id: 'booking', slot_id: slot.id, household_id: 'family', household_name: 'Test Family', people: ['Parent', 'Child'], child_count: 1, adult_count: 1, status: 'reserved', created_at: '2026-10-28T12:00:00Z', slot };
-function harness({ canManage = false, failMutation = false, failLoad = false, slotRows = [slot], reservationRows = [booking, { ...booking, id: 'cancelled', status: 'cancelled' }], now = '2026-10-29T16:00:00Z' } = {}) {
+function harness({ canManage = false, failMutation = false, failLoad = false, slotRows = [slot], calendarRows, loadResponse, reservationRows = [booking, { ...booking, id: 'cancelled', status: 'cancelled' }], now = '2026-10-29T16:00:00Z' } = {}) {
   const hooks = [], effects = [], requests = [], selected = [];
   let cursor = 0, tree, changes = 0;
   const memo = (factory, deps) => { const i = cursor++; if (!hooks[i] || !deps || deps.some((d, n) => d !== hooks[i].deps?.[n])) hooks[i] = { value: factory(), deps }; return hooks[i].value; };
   const react = { ...React, useMemo: memo, useCallback: (fn, deps) => memo(() => fn, deps), useEffect: (fn, deps) => memo(() => { effects.push(fn); }, deps),
+    useRef: initial => memo(() => ({current:initial}), []),
     useState(initial) { const i = cursor++; if (!hooks[i]) hooks[i] = { value: typeof initial === 'function' ? initial() : initial }; return [hooks[i].value, value => { hooks[i].value = typeof value === 'function' ? value(hooks[i].value) : value; }]; },
   };
   class TestDate extends Date { constructor(...args) { if (args.length) super(...args); else super(now); } }
@@ -20,7 +21,8 @@ function harness({ canManage = false, failMutation = false, failLoad = false, sl
     requests.push({ url, method: options.method || 'GET', body: options.body && JSON.parse(options.body) });
     if (options.method) { if (failMutation) throw new Error('Connection lost'); return Response.json({ ok: true, updated_count: 1 }); }
     if (failLoad) throw new Error('Connection lost');
-    return Response.json({ ok: true, slots: slotRows, reservations: reservationRows });
+    if (loadResponse) return loadResponse(url);
+    return Response.json({ ok: true, slots: slotRows, reservations: reservationRows, calendar_reservations: calendarRows ?? reservationRows });
   } }).default;
   const render = () => { cursor = 0; tree = component({ canManage, onCheckIn: id => selected.push(id), onReservationsChange: () => changes++, checkedInFamilyIds: ['family'] }); };
   const flush = async () => { for (let i = 0; i < 6; i++) { render(); effects.splice(0).forEach(fn => fn()); await new Promise(resolve => setImmediate(resolve)); } render(); };
@@ -29,6 +31,34 @@ function harness({ canManage = false, failMutation = false, failLoad = false, sl
   const buttons = text => nodes().filter(node => node.type === 'button' && label(node).includes(text));
   return { flush, nodes, buttons, setFailLoad: value => { failLoad = value; }, text: () => label(tree), requests, selected, changes: () => changes };
 }
+
+test('month navigation requests the new month while the calendar uses summary-only booked days', async () => {
+  const h=harness({calendarRows:[{...booking,slot:{starts_at:'2026-10-30T14:00:00Z'}}]}); await h.flush();
+  assert.match(h.requests[0].url,/date=2026-10-29/);
+  const calendar=h.nodes().find(node=>node.type==='calendar');
+  assert.deepEqual(Array.from(calendar.props.reservationDays),['2026-10-30']);
+  calendar.props.onMonthChange('2027-01'); await h.flush();
+  assert(h.requests.some(row=>row.url.endsWith('date=2027-01-01')));
+  assert.equal(h.nodes().find(node=>node.type==='calendar').props.visibleMonth,'2027-01');
+});
+
+test('a slow previous-date response cannot replace the latest date', async () => {
+  let resolveOld;
+  const old=new Promise(resolve=>{resolveOld=resolve});
+  const latestSlot={...slot,id:'new',starts_at:'2026-10-30T14:00:00Z',ends_at:'2026-10-30T16:00:00Z'};
+  const h=harness({loadResponse:url=>url.endsWith('date=2026-10-29')?old:Response.json({ok:true,slots:[latestSlot],reservations:[{...booking,slot_id:'new',slot:latestSlot,household_name:'Latest Family'}]})});
+  await h.flush();
+  h.nodes().find(node=>node.type==='input'&&node.props.type==='date').props.onChange({target:{value:'2026-10-30'}});await h.flush();
+  assert.match(h.text(),/Latest Family/);
+  resolveOld(Response.json({ok:true,slots:[slot],reservations:[booking]}));await h.flush();
+  assert.match(h.text(),/Latest Family/);
+  assert.doesNotMatch(h.text(),/Test Family/);
+});
+
+test('an empty month keeps month navigation available', async () => {
+  const h=harness({slotRows:[],reservationRows:[]});await h.flush();
+  assert(h.nodes().some(node=>node.type==='calendar'));
+});
 
 test('initial load errors show a retry instead of claiming there are no seeded windows', async () => {
   const h = harness({failLoad:true}); await h.flush();
