@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { squareConfig, squareEnvironment, squareRequest, assertUsd, paymentFlowEnabled, type SquareOrder } from '@/lib/square-client';
 import { getPartyDateKey, toPartyDateTimeIso } from '@/lib/party-config';
 import { verifyAdmissionPos, type PosSale } from '@/lib/square-admission-pos';
+import { getAdmissionPrepayments } from '@/lib/admission-prepayments';
 
 const provider = 'family-gift-card-consent';
 type Consent = { version: 1; enabled: boolean; household_id: string; gift_card_id: string; customer_id: string;
@@ -22,9 +23,10 @@ export async function autoPayFamilyGiftCard(admin: SupabaseClient, family: strin
     || !consent.person_ids?.length || !consent.consent_text || !Number.isFinite(Date.parse(consent.consent_at))
     || !Number.isSafeInteger(consent.max_visit_cents) || consent.max_visit_cents <= 0) throw new Error('Gift card consent needs owner review.');
   const day = getPartyDateKey(new Date()), next = new Date(Date.parse(`${day}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
-  const visits = checked(await admin.from('checkins').select('id,person_id,price_cents,payment_status,square_order_id,square_environment')
+  const recorded = checked(await admin.from('checkins').select('id,person_id,household_id,checked_in_at,price_cents,payment_status,square_order_id,square_environment')
     .eq('household_id', family).gte('checked_in_at', toPartyDateTimeIso(day, 0)).lt('checked_in_at', toPartyDateTimeIso(next, 0)).limit(31));
-  if (visits.length > 30) throw new Error('Family admission needs review.');
+  if (recorded.length > 30) throw new Error('Family admission needs review.');
+  const visits = await getAdmissionPrepayments(admin, recorded, config.environment);
   const due = visits.filter(v => v.payment_status === 'due' && v.price_cents > 0);
   if (!due.length) return { status: 'nothing_due' };
   if (due.some(v => !consent.person_ids.includes(v.person_id) || v.square_order_id || (v.square_environment && v.square_environment !== config.environment))) throw new Error('Saved gift card covers the consented visitors only. Ask the owner to review.');

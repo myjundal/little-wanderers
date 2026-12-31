@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getPartyDateKey, toPartyDateTimeIso } from '@/lib/party-config';
+import { getDuplicateFamilyPrepayments } from '@/lib/duplicate-family-prepayments';
 
 type Visit = { person_id: string; household_id?: string | null; checked_in_at: string; payment_status: string; price_cents: number; square_environment?: string | null };
 type Booking = { household_id: string; child_ids: string[]; payment_status: string; payment_environment: string | null; status: string; slot: { starts_at: string } | { starts_at: string }[] | null };
@@ -24,9 +25,9 @@ export async function getAdmissionPrepayments<T extends Visit>(admin: SupabaseCl
  const bookings = await admin.from('open_play_reservations').select('household_id,child_ids,payment_status,payment_environment,status,slot_id')
   .in('household_id',[...new Set(unpaid.map(visit=>visit.household_id!))]).eq('payment_status','paid').eq('payment_environment',environment).neq('status','cancelled').limit(1001);
  if (bookings.error || (bookings.data?.length ?? 0)>1000) throw new Error('Unable to verify prepaid admission. Refresh before collecting payment.');
- if (!bookings.data?.length) return visits;
+ if (!bookings.data?.length) return getDuplicateFamilyPrepayments(admin, visits, environment);
  const slots = await admin.from('open_play_reservation_slots').select('id,starts_at').in('id',[...new Set(bookings.data.map(row=>row.slot_id))])
   .gte('starts_at',toPartyDateTimeIso(dates[0],0)).lt('starts_at',toPartyDateTimeIso(end,0)).limit(1001);
  if (slots.error || (slots.data?.length ?? 0)>1000) throw new Error('Unable to verify the prepaid visit date. Refresh before collecting payment.');
- return projectAdmissionPrepayments(visits,bookings.data.map(row=>({...row,slot:slots.data?.find(slot=>slot.id===row.slot_id) ?? null})),environment);
+ return getDuplicateFamilyPrepayments(admin, projectAdmissionPrepayments(visits,bookings.data.map(row=>({...row,slot:slots.data?.find(slot=>slot.id===row.slot_id) ?? null})),environment), environment);
 }
