@@ -485,30 +485,35 @@ export default function CampaignAdmin() {
 
     setBusy('send');
     setMessage(null);
-    const res = await fetch(`/api/admin/campaigns/${draft.id}/send`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        confirm: true,
-        tags: selectedTags,
-      }),
-    });
-    const json = await res.json();
-    if (!res.ok || !json.ok) {
-      setMessage(json.error ?? 'Campaign send failed.');
+    let sent = 0;
+    let skipped = 0;
+    try {
+      for (;;) {
+        const res = await fetch(`/api/admin/campaigns/${draft.id}/send`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ confirm: true, tags: selectedTags }),
+        });
+        if (!res.ok) {
+          const failure = await res.json().catch(() => null);
+          throw new Error(failure?.error ?? 'Connection interrupted. Preview recipients and resume; completed sends are excluded.');
+        }
+        const json = await res.json();
+        if (!json.ok) throw new Error(json.error ?? 'Campaign send paused.');
+        sent += json.sent ?? 0;
+        skipped += json.skipped ?? 0;
+        setMessage(`Sent this session: ${sent}. Remaining: ${json.remaining ?? 0}. Keep this page open; you can resume safely if disconnected.`);
+        if (json.complete) break;
+      }
+      setConfirmed(false);
+      setRecipientPreview(null);
+      setMessage(`Completed. Sent this session: ${sent}. Skipped: ${skipped}.`);
+    } catch (error) {
+      setMessage(`${error instanceof Error ? error.message : 'Campaign send paused.'} Already sent emails will not be sent again.`);
+    } finally {
       setBusy(null);
-      return;
+      await load();
     }
-    setBusy(null);
-    setConfirmed(false);
-    setRecipientPreview({
-      count: json.recipient_count ?? 0,
-      sample: [],
-      batch_size: json.batch_size,
-      batches: json.batches,
-    });
-    setMessage(`Sent: ${json.sent ?? 0}. Failed: ${json.failed ?? 0}. Skipped: ${json.skipped ?? 0}.`);
-    await load();
   };
 
   const updateDraft = (patch: Partial<Campaign>) => {
@@ -1174,6 +1179,7 @@ export default function CampaignAdmin() {
                     <input
                       type="checkbox"
                       checked={selectedTags.length === 0}
+                      disabled={Boolean(busy)}
                       onChange={() => {
                         setSelectedTags([]);
                         setRecipientPreview(null);
@@ -1187,6 +1193,7 @@ export default function CampaignAdmin() {
                       <input
                         type="checkbox"
                         checked={selectedTags.includes(item.tag)}
+                        disabled={Boolean(busy)}
                         onChange={() => toggleTag(item.tag)}
                       />
                       {tagLabel(item.tag)} ({item.count})
@@ -1240,7 +1247,7 @@ export default function CampaignAdmin() {
                 disabled={Boolean(busy) || !confirmed || !recipientPreview || recipientPreview.count === 0}
                 style={{ ...primaryButton, background: confirmed ? '#5f3da4' : '#b8adc9' }}
               >
-                {busy === 'send' ? 'Sending...' : 'Send campaign'}
+                {busy === 'send' ? 'Sending...' : currentCounts.sent > 0 ? 'Resume remaining recipients' : 'Send campaign'}
               </button>
             </div>
 
