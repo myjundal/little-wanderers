@@ -108,12 +108,12 @@ test('member preview includes every page once and honors suppression and prior s
   f.tables.email_sends.push(...contacts.slice(3, 1103).map((row, i) => ({ id: `s${String(i).padStart(4, '0')}`,
     campaign_id: 'campaign', send_type: 'campaign', contact_id: row.id, status: i % 2 ? 'sent' : 'queued' })));
   const recipients = await f.campaigns.getCampaignRecipients(f.admin, 'campaign', { tags: ['registered_member', 'waitlist'] });
-  assert.equal(recipients.length, 103); // 102 remaining members plus the website inbox copy.
+  assert.equal(recipients.length, 102);
   assert.equal(new Set(recipients.map(row => row.email)).size, recipients.length);
   assert.ok(recipients.some(row => row.email === 'member1204@example.com'));
   assert.ok(f.reads.some(([table, offset]) => table === 'email_sends' && offset === 1000));
   const all = await f.campaigns.getCampaignRecipients(f.admin, 'campaign', { includeAlreadySent: true });
-  assert.equal(all.length, 1203);
+  assert.equal(all.length, 1202);
   assert.ok(f.reads.some(([table, offset]) => table === 'contacts' && offset === 1000));
 });
 
@@ -141,16 +141,30 @@ test('staff, owner, admin and additional instructor roles are excluded from ever
 
   for (const tags of [[], ['registered_member'], ['waitlist'], ['registered_member', 'waitlist']]) {
     const recipients = await f.campaigns.getCampaignRecipients(f.admin, 'campaign', { tags });
-    assert.equal(recipients.length, 5); // Four real members and the existing website inbox copy.
+    assert.equal(recipients.length, 4);
     assert.deepEqual(new Set(Array.from(recipients, row => row.email)), new Set([
-      'member4@example.com', 'member5@example.com', 'member6@example.com', 'member7@example.com', 'hello@thelittlewanderers.com',
+      'member4@example.com', 'member5@example.com', 'member6@example.com', 'member7@example.com',
     ]));
   }
   const response = await f.route.GET();
   const summary = await response.json();
-  assert.equal(summary.total_count, 5);
+  assert.equal(summary.total_count, 4);
   assert.equal(summary.tags.find(row => row.tag === 'registered_member').count, 4);
   assert.equal(summary.tags.find(row => row.tag === 'waitlist').count, 4);
+});
+
+test('owner addresses stay out of every campaign audience without disabling explicit test sends', async () => {
+  const f = fixture(1);
+  const ownerEmails = ['myjundal11@gmail.com', 'sojung.kim0917+copy@gmail.com', 'hello@thelittlewanderers.com'];
+  f.tables.contacts.push(...ownerEmails.map((email, i) => ({ id: `owner-${i}`, email,
+    normalized_email: f.campaigns.normalizeContactEmail(email), created_at: '2026-01-01', unsubscribe_token: 'token' })));
+  f.tables.contact_tags.push(...ownerEmails.map((email, i) => ({ contact_id: `owner-${i}`, tag: 'waitlist' })));
+  for (const tags of [[], ['registered_member'], ['waitlist']]) {
+    const recipients = await f.campaigns.getCampaignRecipients(f.admin, 'campaign', { tags, includeAlreadySent: true });
+    assert.ok(recipients.every(row => !row.id.startsWith('owner-')));
+    assert.ok(recipients.every(row => row.email !== 'hello@thelittlewanderers.com'));
+  }
+  assert.equal(f.campaigns.validateEmail('myjundal11@gmail.com'), 'myjundal11@gmail.com');
 });
 
 test('internal-role pages past the database cap are still honored', async () => {
@@ -166,4 +180,13 @@ test('source failures return errors instead of a partial member audience', async
     assert.equal((await f.route.GET()).status, 500);
     await assert.rejects(f.campaigns.getCampaignRecipients(f.admin, 'campaign', { tags: ['registered_member'] }));
   }
+});
+
+test('recovery preview includes queued contacts while continuing to exclude sent contacts', async () => {
+  const f = fixture(1); await f.campaigns.syncMemberContacts(f.admin);
+  f.tables.email_sends.push({ id: 's', campaign_id: 'campaign', contact_id: f.tables.contacts[0].id, send_type: 'campaign', status: 'queued' });
+  assert.equal((await f.campaigns.getCampaignRecipients(f.admin, 'campaign')).length, 0);
+  assert.equal((await f.campaigns.getCampaignRecipients(f.admin, 'campaign', { includeQueued: true })).length, 1);
+  f.tables.email_sends[0].status = 'sent';
+  assert.equal((await f.campaigns.getCampaignRecipients(f.admin, 'campaign', { includeQueued: true })).length, 0);
 });

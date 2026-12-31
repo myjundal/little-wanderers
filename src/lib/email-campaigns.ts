@@ -5,9 +5,8 @@ import { isLikelyEmail, normalizeWaitlistEmail } from '@/lib/waitlist';
 export const CAMPAIGN_BATCH_SIZE = 100;
 export const MEMBER_CAMPAIGN_TAG = 'registered_member';
 export const DEFAULT_MARKETING_ADDRESS = "Little Wanderers, Bishop's Corner, West Hartford, CT";
-const ALWAYS_INCLUDED_CAMPAIGN_EMAILS = ['hello@thelittlewanderers.com'];
-// Keep the personal operations/admin account out of website campaign mail.
-const ADMIN_ONLY_CAMPAIGN_EMAILS = new Set(['myjundal11@gmail.com']);
+const ALWAYS_INCLUDED_CAMPAIGN_EMAILS: string[] = [];
+const ADMIN_ONLY_CAMPAIGN_EMAILS = new Set(['myjundal11@gmail.com', 'sojungkim0917@gmail.com', 'hello@thelittlewanderers.com']);
 
 export type CampaignRecipient = {
   id: string;
@@ -35,6 +34,7 @@ type SendEmailInput = {
   subject: string;
   html: string;
   idempotencyKey?: string;
+  from?: string;
 };
 
 export function normalizeContactEmail(input: string) {
@@ -335,7 +335,7 @@ export async function sendResendEmail(input: SendEmailInput) {
   const resendKey = process.env.RESEND_API_KEY;
   if (!resendKey) return { ok: false as const, error: 'RESEND_API_KEY is not configured.' };
 
-  const from = process.env.RESEND_FROM_EMAIL ?? 'Little Wanderers <onboarding@resend.dev>';
+  const from = input.from ?? process.env.RESEND_FROM_EMAIL ?? 'Little Wanderers <onboarding@resend.dev>';
   const request = {
     method: 'POST',
     headers: {
@@ -433,7 +433,7 @@ export function normalizeCampaignTags(input: unknown) {
 export async function getCampaignRecipients(
   admin: SupabaseClient,
   campaignId: string,
-  options: { tags?: string[]; includeAlreadySent?: boolean } = {}
+  options: { tags?: string[]; includeAlreadySent?: boolean; includeQueued?: boolean } = {}
 ) {
   const tags = normalizeCampaignTags(options.tags);
   const audience = await loadCampaignAccountAudience(admin);
@@ -490,7 +490,7 @@ export async function getCampaignRecipients(
     if (sendsError) throw new Error(sendsError.message);
 
     (sends ?? [])
-      .filter((row) => row.status === 'sent' || row.status === 'queued')
+      .filter((row) => row.status === 'sent' || (row.status === 'queued' && !options.includeQueued))
       .forEach((row) => alreadyHandled.add(row.contact_id as string));
     if ((sends ?? []).length < 500) break;
   }
