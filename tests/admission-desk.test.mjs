@@ -587,6 +587,25 @@ test('compact family rows keep contact and full visit history collapsed and reta
  assert.ok(h.button('Check out family (2)'));assert.ok(h.button('Open family / payment'));
 });
 
+test('family arrival time is visible outside collapsed details for reservations, walk-ins and departed families', async () => {
+ for (const reserved of [false, true]) for (const departed of [false, true]) {
+  const h = uiHarness({ deskItems: [{ ...deskFamily, reservations: reserved ? [{ ...booking, slot: { starts_at: '2026-11-11T14:00:00Z', ends_at: '2026-11-11T16:00:00Z' } }] : [] }],
+   initialVisits: people.map((person, index) => ({ id: `visit-${person.id}`, person_id: person.id, household_id: family.id, name: person.first_name,
+    checked_in_at: index === 0 ? '2026-11-11T15:05:00Z' : '2026-11-11T15:00:00Z', checked_out_at: departed ? '2026-11-11T16:00:00Z' : null,
+    payment_status: 'covered', price_cents: 0 })) });
+  await h.flush();
+  const card = h.nodes().find(node => node.type === 'article' && node.props['data-family-id'] === family.id);
+  const visibleText = node => Array.isArray(node) ? node.map(visibleText).join('') : node == null || typeof node === 'boolean' ? ''
+   : typeof node !== 'object' ? String(node) : node.type === 'details' ? '' : visibleText(node.props?.children);
+  assert.match(visibleText(card), /Checked in 10:00 AM ET/);
+  const visibleTimes = [];
+  const walk = node => { if (Array.isArray(node)) return node.forEach(walk); if (!node || typeof node !== 'object' || node.type === 'details') return;
+   if (node.type === 'time') visibleTimes.push(node); walk(node.props?.children); };
+  walk(card);
+  assert.equal(visibleTimes[0].props.dateTime, '2026-11-11T15:00:00Z');
+ }
+});
+
 test('unverified Square receipts are not shown as unpaid or as settled in the compact desk',async()=>{
  for(const payment_status of ['pending','review']) {
   const h=uiHarness({initialVisits:[{id:'visit-child',person_id:'child',household_id:family.id,household_name:family.name,name:'Sam',price_cents:1600,payment_status,checked_in_at:'2026-11-11T15:00:00Z'}]});
