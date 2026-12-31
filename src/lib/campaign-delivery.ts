@@ -8,7 +8,17 @@ const RETRY_WINDOW_MS = 23 * 60 * 60_000;
 type Delivery = { to: string; from: string; subject: string; html: string; idempotencyKey: string; started_at: string };
 type SendRow = { id: string; contact_id: string; status: string; metadata: { delivery?: Delivery } };
 
+function productionSiteUrl() {
+  const url = new URL(getSiteUrl());
+  if (url.protocol !== 'https:' || !['www.thelittlewanderers.com', 'thelittlewanderers.com'].includes(url.hostname)
+    || url.port || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
+    throw new Error('Campaign delivery requires the verified production site URL. No email was sent.');
+  }
+  return url.origin;
+}
+
 export async function deliverCampaignBatch(admin: SupabaseClient, campaignId: string, userId: string, tags: string[]) {
+  const siteUrl = productionSiteUrl();
   const checkedAt = new Date();
   const { data: campaign, error } = await admin.from('email_campaigns')
     .select('id,subject,preview_text,body_html,status,test_sent_at,updated_at').eq('id', campaignId).maybeSingle();
@@ -62,10 +72,13 @@ export async function deliverCampaignBatch(admin: SupabaseClient, campaignId: st
       if (delivery && (!Number.isFinite(Date.parse(delivery.started_at)) || Date.now() - Date.parse(delivery.started_at) >= RETRY_WINDOW_MS)) {
         throw new Error('A pending send is outside the safe retry window. Verify it with the email provider before resuming.');
       }
+      if (delivery && !delivery.html.includes(`href="${siteUrl}/unsubscribe?token=`)) {
+        throw new Error('A pending email contains an invalid unsubscribe URL. Reconcile with the provider before continuing.');
+      }
       if (!delivery) delivery = {
         to: recipient.email, from: process.env.RESEND_FROM_EMAIL ?? 'Little Wanderers <onboarding@resend.dev>',
         subject: campaign.subject, html: renderMarketingEmail({ campaign,
-          unsubscribeUrl: `${getSiteUrl()}/unsubscribe?token=${encodeURIComponent(recipient.unsubscribe_token)}` }),
+          unsubscribeUrl: `${siteUrl}/unsubscribe?token=${encodeURIComponent(recipient.unsubscribe_token)}` }),
         idempotencyKey: `campaign/${campaignId}/${recipient.id}`, started_at: new Date().toISOString(),
       };
       // Persist the exact payload before calling the provider so interrupted sends
