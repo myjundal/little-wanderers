@@ -19,7 +19,7 @@ function fixture() {
     checkins: [{ id: 'adult-visit', person_id: 'guest-adult', household_id: source, child_id: null, checked_in_at: '2026-11-15T14:58:00Z', payment_status: 'covered', price_cents: 0, square_order_id: null, square_environment: null },
       { id: 'child-visit', person_id: 'guest-child', household_id: source, child_id: 'guest-child', checked_in_at: '2026-11-15T14:58:10Z', payment_status: 'paid', price_cents: 1600, square_order_id: 'order-paid', square_environment: 'production' }],
     square_customers: [{ id: 'customer-map', household_id: source, square_customer_id: 'customer', environment: 'legacy' }],
-    memberships: [], party_bookings: [], open_play_reservations: [], class_series_sales: [], founding_memberships: [], guest_waiver_identities: [], class_registrations: [],
+    memberships: [], party_bookings: [], open_play_reservations: [], open_play_reservation_slots: [], class_series_sales: [], founding_memberships: [], guest_waiver_identities: [], class_registrations: [],
     square_checkout_attempts: [], admission_passes: [], household_invites: [], membership_events: [], admission_pos_sales: [], webhook_log: [],
     party_guest_waivers: [{ id: 'party-waiver', waiver_id: 'waiver', household_id: source }], staff_family_search_aliases: [],
   };
