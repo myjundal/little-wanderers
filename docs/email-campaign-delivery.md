@@ -9,3 +9,5 @@ Every new send stores its exact sender, recipient, subject, HTML and provider id
 Each recipient's current unsubscribe, bounce and complaint status is rechecked immediately before delivery. Staff and internal addresses remain excluded. A provider failure or a receipt storage failure stops the batch; do not mark uncertain sends as successful without provider evidence.
 
 Validation: `node --test tests/campaign-delivery.test.mjs tests/campaign-members.test.mjs` covers bounded batches, continuation, concurrent acquisition, stale leases, opt-outs, provider failure, uncertain acceptance, expiry and transport retries.
+
+Delivery also requires an HTTPS site URL on `www.thelittlewanderers.com` or `thelittlewanderers.com` before acquiring a lease. Localhost, preview deployments, credentials, ports and unexpected paths are rejected. Saved pending payloads must retain a production unsubscribe link before replay. When using an operations runner, supply the verified production origin explicitly; local development defaults are never suitable for customer mail.

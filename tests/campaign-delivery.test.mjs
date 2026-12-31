@@ -8,6 +8,7 @@ function fixture(count = 2) {
   const tables = { email_campaigns: [campaign], email_sends: [], contacts: recipients.map(r => ({ ...r })) };
   const sent = [];
   let version = 0, failReceipt = false, providerFailure = false;
+  let siteUrl = 'https://www.thelittlewanderers.com';
   const admin = { from(table) {
     let filters = [], action = 'read', patch, returning = false, single = false, start = 0, end = Infinity;
     const q = {
@@ -32,10 +33,10 @@ function fixture(count = 2) {
   } };
   const lib = loadSquareModules({ env: { RESEND_FROM_EMAIL: 'hello@example.com' }, mocks: { '@/lib/email-campaigns': {
     getCampaignRecipients: async () => recipients,
-    getSiteUrl: () => 'https://example.com', renderMarketingEmail: ({ campaign }) => campaign.body_html,
+    getSiteUrl: () => siteUrl, renderMarketingEmail: ({ campaign, unsubscribeUrl }) => `${campaign.body_html}<a href="${unsubscribeUrl}">Unsubscribe</a>`,
     sendResendEmail: async payload => { sent.push(structuredClone(payload)); return providerFailure ? { ok: false, error: 'rate limited' } : { ok: true, id: `provider/${payload.idempotencyKey}` }; },
   } } }).load('src/lib/campaign-delivery.ts');
-  return { campaign, tables, sent, run: () => lib.deliverCampaignBatch(admin, 'c', 'owner', []), failReceipt() { failReceipt = true; }, failProvider() { providerFailure = true; } };
+  return { campaign, tables, sent, run: () => lib.deliverCampaignBatch(admin, 'c', 'owner', []), setSiteUrl(value) { siteUrl = value; }, failReceipt() { failReceipt = true; }, failProvider() { providerFailure = true; } };
 }
 
 test('bounded batches continue without resending earlier recipients', async () => {
@@ -91,4 +92,21 @@ test('provider retries preserve the saved sender, payload and idempotency header
   assert.equal(result.ok, true); assert.equal(result.id, 'provider-id'); assert.equal(requests.length, 2);
   assert.equal(requests[0].headers['Idempotency-Key'], 'campaign/c/r'); assert.equal(requests[1].body, requests[0].body);
   assert.equal(JSON.parse(requests[0].body).from, 'saved@example.com');
+});
+
+
+test('campaign preflight rejects local, preview and insecure unsubscribe origins before acquiring a lease', async () => {
+  for (const url of ['http://localhost:3000', 'http://www.thelittlewanderers.com', 'https://preview.vercel.app', 'https://www.thelittlewanderers.com/unexpected']) {
+    const f = fixture(1); f.setSiteUrl(url);
+    await assert.rejects(f.run(), /verified production site URL/);
+    assert.equal(f.sent.length, 0); assert.equal(f.tables.email_sends.length, 0); assert.equal(f.campaign.status, 'draft');
+  }
+});
+
+test('queued payload with an incorrect unsubscribe link requires reconciliation without replaying it', async () => {
+  const f = fixture(1);
+  f.tables.email_sends.push({ id: 's', campaign_id: 'c', send_type: 'campaign', contact_id: 'r0', status: 'queued', metadata: { delivery: {
+    started_at: new Date().toISOString(), html: '<a href="http://localhost:3000/unsubscribe?token=t">Unsubscribe</a>',
+  } } });
+  await assert.rejects(f.run(), /invalid unsubscribe URL/); assert.equal(f.sent.length, 0);
 });
