@@ -548,13 +548,13 @@ test('pending receipt is retried and an older read cannot restore the unpaid sta
 });
 
 
-test('prepaid visitors display Paid and only an explicit checkout reveals recorded stay times', async () => {
+test('prepaid visitors display Paid and arrival time immediately, with duration only after explicit checkout', async () => {
   const h = uiHarness({ prepaid: true }); await choose(h);
   h.button('Select everyone remaining').props.onClick(); await h.flush();
   await h.button('Check in 2').props.onClick(); await h.flush();
   assert.ok(h.text().includes('Paid'));
   assert.equal(h.button('Pay $16.00'), undefined);
-  assert.ok(!h.text().includes(' · In 10:00 AM'));
+  assert.ok(h.text().includes(' · In 10:00 AM ET'));
   await h.button('Done').props.onClick(); await h.flush();
   await h.button('Check out family (2)').props.onClick(); await h.flush();
   assert.ok(h.text().includes(' · In 10:00 AM'));
@@ -585,6 +585,25 @@ test('compact family rows keep contact and full visit history collapsed and reta
  assert.ok(row);const details=h.nodes().find(node=>node.type==='details'&&node.props.children?.[0]?.type==='summary');
  assert.ok(details);assert.equal(details.props.open,undefined);
  assert.ok(h.button('Check out family (2)'));assert.ok(h.button('Open family / payment'));
+});
+
+test('family arrival time is visible outside collapsed details for reservations, walk-ins and departed families', async () => {
+ for (const reserved of [false, true]) for (const departed of [false, true]) {
+  const h = uiHarness({ deskItems: [{ ...deskFamily, reservations: reserved ? [{ ...booking, slot: { starts_at: '2026-11-11T14:00:00Z', ends_at: '2026-11-11T16:00:00Z' } }] : [] }],
+   initialVisits: people.map((person, index) => ({ id: `visit-${person.id}`, person_id: person.id, household_id: family.id, name: person.first_name,
+    checked_in_at: index === 0 ? '2026-11-11T15:05:00Z' : '2026-11-11T15:00:00Z', checked_out_at: departed ? '2026-11-11T16:00:00Z' : null,
+    payment_status: 'covered', price_cents: 0 })) });
+  await h.flush();
+  const card = h.nodes().find(node => node.type === 'article' && node.props['data-family-id'] === family.id);
+  const visibleText = node => Array.isArray(node) ? node.map(visibleText).join('') : node == null || typeof node === 'boolean' ? ''
+   : typeof node !== 'object' ? String(node) : node.type === 'details' ? '' : visibleText(node.props?.children);
+  assert.match(visibleText(card), /Checked in 10:00 AM ET/);
+  const visibleTimes = [];
+  const walk = node => { if (Array.isArray(node)) return node.forEach(walk); if (!node || typeof node !== 'object' || node.type === 'details') return;
+   if (node.type === 'time') visibleTimes.push(node); walk(node.props?.children); };
+  walk(card);
+  assert.equal(visibleTimes[0].props.dateTime, '2026-11-11T15:00:00Z');
+ }
 });
 
 test('unverified Square receipts are not shown as unpaid or as settled in the compact desk',async()=>{

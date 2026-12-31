@@ -498,6 +498,8 @@ export default function StaffCheckinPage() {
   function renderFamilyCard(card: ArrivalCard, horizontal = false) {
     const item = card.family;
     const todayVisits = boardVisits.filter(visit => visit.household_id === item.id);
+    const arrivedAt = todayVisits.map(visit => visit.checked_in_at).filter((value): value is string => !!value && Number.isFinite(Date.parse(value)))
+      .sort((a, b) => Date.parse(a) - Date.parse(b))[0];
     const present = todayVisits.filter(visit => !admissionCheckedOut(visit));
     const departed = todayVisits.length > 0 && !present.length;
     const booked = card.reservation ?? item.reservations.find(reservation=>admissionDate(reservation.slot.starts_at)===deskDate)
@@ -518,6 +520,7 @@ export default function StaffCheckinPage() {
       <div className={horizontal ? styles.cardArrivalTime : styles.arrivalTime}>{booked ? <><strong>{timeLabel(booked.slot.starts_at)}</strong>{query.trim() && <span>{new Date(booked.slot.starts_at).toLocaleDateString('en-US', {timeZone:'America/New_York',month:'short',day:'numeric'})}</span>}</> : <span>Walk-in</span>}</div>
       <div className={styles.familySummary}>
         <h3>{item.name || personName(item.people.find(person => person.role === 'adult') || item.people[0] || { id: '', first_name: 'Family', last_name: null, role: '', birthdate: null })}{hasMembership && <MembershipBadge />}</h3>
+        {arrivedAt && <p className={styles.checkinTime}>Checked in <time dateTime={arrivedAt}>{admissionTime(arrivedAt)} ET</time></p>}
         {children && <p className={styles.childNames}>{children}</p>}
         <FamilyStaffFlags flags={privateFlags.flags[item.id]} />
         <FamilyStaffNotesQuickEdit familyId={item.id} familyName={item.name || 'Family'}
@@ -541,7 +544,11 @@ export default function StaffCheckinPage() {
         </p>)}
         {query.trim() && !item.reservations.length && <p>No Open Play reservations</p>}
         <p>{item.waiver_status === 'completed' ? 'Waiver completed' : 'Waiver needed'}</p>
-        {todayVisits.map(visit => <p key={visit.id}>{visit.name} · {admissionPaymentLabel(visit)}{admissionCheckedOut(visit) && !visit.checked_out_at && <> · Checked out · Departure time unknown</>}{visit.checked_in_at && visit.checked_out_at && <> · In {admissionTime(visit.checked_in_at)} · Out {admissionTime(visit.checked_out_at)} · {stayLabel(stayMinutes(visit.checked_in_at, visit.checked_out_at))}</>}</p>)}
+        {todayVisits.map(visit => <p key={visit.id}>{visit.name} · {admissionPaymentLabel(visit)}
+          {visit.checked_in_at && <> · In <time dateTime={visit.checked_in_at}>{admissionTime(visit.checked_in_at)} ET</time></>}
+          {admissionCheckedOut(visit) && !visit.checked_out_at && <> · Checked out · Departure time unknown</>}
+          {visit.checked_out_at && <> · Out {admissionTime(visit.checked_out_at)} ET{visit.checked_in_at && <> · {stayLabel(stayMinutes(visit.checked_in_at, visit.checked_out_at))}</>}</>}
+        </p>)}
       </details>
     </article>;
   }
@@ -609,7 +616,9 @@ export default function StaffCheckinPage() {
           const visit = familyVisits.find(visit => visit.person_id === person.id);
           return <label key={person.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 16, background: visit ? '#f0f7ef' : '#f7f3fc', borderRadius: 12 }}>
             <input type="checkbox" style={{ width: 24, height: 24 }} checked={!!visit || peopleIds.includes(person.id)} disabled={!!visit || entriesLocked} onChange={event => setPeopleIds(previous => event.target.checked ? [...previous, person.id] : previous.filter(id => id !== person.id))} />
-            <span><strong>{personName(person)}</strong> · {person.role === 'child' ? 'Child' : 'Adult'}{visit && <span> · {admissionCheckedOut(visit) ? 'Checked out' : 'Checked in'} — {admissionPaymentLabel(visit)}</span>}</span>
+            <span><strong>{personName(person)}</strong> · {person.role === 'child' ? 'Child' : 'Adult'}{visit && <span> · {admissionCheckedOut(visit) ? 'Checked out' : 'Checked in'} — {admissionPaymentLabel(visit)}
+              {visit.checked_in_at && <> · In <time dateTime={visit.checked_in_at}>{admissionTime(visit.checked_in_at)} ET</time></>}
+            </span>}</span>
           </label>;
         })}
       </div>
