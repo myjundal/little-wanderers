@@ -1,0 +1,11 @@
+Owner-issued giveaway admissions live in the private `giveaway_admissions` table, one row per child admission. A stable unique `grant_key` prevents duplicate grants. Only the service role may read or grant them; customer accounts cannot create benefits or call the redemption helper.
+
+Apply `db/migrations/20261220_giveaway_admissions.sql`. It patches the installed `checkin_person` function after its check-in insert, paid-pass handling and prepaid-reservation trigger, preserving waiver, duplicate and occupancy checks. A successful production check-in automatically spends one available household admission on an otherwise chargeable child and saves `price_cents=0`, `payment_status=covered`. The existing UI displays **Included**. This is neither a paid receipt nor membership coverage.
+
+Two children may each use one admission in the same visit, or one child may use them on separate dates. Adults, children under seven months, prepaid and membership entries, sandbox requests, historical attendance and duplicate scans do not consume benefits. The household row lock and per-admission redemption reference serialize concurrent scans; redemption and check-in commit or roll back together. The third eligible child admission uses normal pricing.
+
+Grant only after verifying the household by email. Record the owner's ID, reason and two unique grant keys, leaving redemption fields null. Replace any earlier manual-redemption staff note so staff do not grant the same benefit twice. Each redeemed admission retains its check-in ID, timestamp and original amount; no payment or attendance is created at grant time.
+
+Validation: `node --test tests/giveaway-admissions.test.mjs` exercises the SQL migration and installed RPC patch with PostgreSQL through PGlite, including finite balance, retry, rollback, exclusions, customer denial and existing payment labels.
+
+Applied to production on December 20, 2026. A transaction tested the installed helper against two included entries, an idempotent retry and a third entry remaining due, then rolled back all test people, attendance and redemptions. The authorized household retained two unused admissions and zero recorded visits. The installed RPC hook and customer read/insert/execute denials were verified after activation. Account identifiers and grant records remain in private operational data.
