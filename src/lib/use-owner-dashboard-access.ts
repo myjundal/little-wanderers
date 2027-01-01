@@ -10,6 +10,7 @@ type StaffAccessResponse = {
   roles?: string[];
   is_kiosk?: boolean;
   is_owner_kiosk?: boolean;
+  display_name?: string | null;
 };
 
 let pendingAccessRequest: Promise<StaffAccessResponse> | null = null;
@@ -31,6 +32,7 @@ export function useOperatorAccess() {
   const [isLoading, setIsLoading] = useState(true);
   const [isKiosk, setIsKiosk] = useState(false);
   const [isOwnerKiosk, setIsOwnerKiosk] = useState(false);
+  const [displayName, setDisplayName] = useState<string | null>(null);
   const [roles, setRoles] = useState<string[]>([]);
   const [role, setRole] = useState<string | null>(null);
   const [canUseOwnerDashboard, setCanUseOwnerDashboard] = useState(false);
@@ -48,6 +50,7 @@ export function useOperatorAccess() {
           setRoles(json.roles ?? []);
           setIsKiosk(json.is_kiosk === true);
           setIsOwnerKiosk(json.is_owner_kiosk === true);
+          setDisplayName(json.display_name ?? null);
         }
       } catch (error) {
         console.warn('Unable to check owner dashboard access.', error);
@@ -63,7 +66,7 @@ export function useOperatorAccess() {
     };
   }, []);
 
-  return { isLoading, canUseOwnerDashboard, isStaff: role === 'staff', isInstructor: roles.includes('instructor'), role, roles, isKiosk, isOwnerKiosk };
+  return { isLoading, canUseOwnerDashboard, isStaff: role === 'staff', isInstructor: roles.includes('instructor'), role, roles, isKiosk, isOwnerKiosk, displayName };
 }
 
 export function useOwnerDashboardAccess() {

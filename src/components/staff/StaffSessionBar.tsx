@@ -4,7 +4,7 @@ import { loadOperatorAccess, useOperatorAccess } from '@/lib/use-owner-dashboard
 import { startVisiblePolling } from '@/lib/visible-polling';
 import styles from './StaffPortal.module.css';
 export default function StaffSessionBar() {
-  const { canUseOwnerDashboard, isInstructor, isKiosk, isOwnerKiosk } = useOperatorAccess();
+  const { canUseOwnerDashboard, isInstructor, isKiosk, isOwnerKiosk, displayName } = useOperatorAccess();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -22,7 +22,10 @@ export default function StaffSessionBar() {
     } catch (e) { setError(e instanceof Error ? e.message : 'Clock-out failed.'); setBusy(false); }
   }
   return <div className={styles.session}>
-    <strong>{isOwnerKiosk ? 'Owner iPad login stays active until you log out' : 'iPad shift is active'}</strong><button disabled={busy} onClick={() => void logout()}>{busy ? 'Recording clock-out…' : 'Log out & clock out'}</button>
+    <div className={styles.sessionIdentity}>
+      <strong className={styles.sessionName}>{displayName || 'Staff'} <span>· Signed in</span></strong>
+      <span>{isOwnerKiosk ? 'Owner iPad login stays active until you log out' : 'iPad shift is active'}</span>
+    </div><button disabled={busy} onClick={() => void logout()}>{busy ? 'Recording clock-out…' : 'Log out & clock out'}</button>
     {error && <p role="alert">{error}</p>}
   </div>;
 }

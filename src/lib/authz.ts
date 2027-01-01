@@ -33,7 +33,7 @@ export async function getCurrentUserRole() {
     roles = [...new Set([...roles.filter(value => value === 'staff' || value === 'instructor'), ...(['owner','admin'].some(value => roles.includes(value)) ? ['staff'] : [])])];
   }
   const role = ['owner', 'admin', 'staff', 'instructor', 'user'].find(value => roles.includes(value)) ?? null;
-  return { user, role, roles, isKiosk: Boolean(kiosk), isOwnerKiosk };
+  return { user, role, roles, isKiosk: Boolean(kiosk), isOwnerKiosk, displayName: kiosk?.display_name ?? null };
 }
 
 export async function requireStaffContext() {
