@@ -98,7 +98,7 @@ test('customer and staff calendars derive a private closure, and customer POST r
  const slot={id:'10000000-0000-4000-8000-000000000001',starts_at:iso('2099-11-16',15),ends_at:iso('2099-11-16',16),status:'open',capacity_children:10};
  const blocks=[availability.privatePartyWindow(iso('2099-11-16',15))];let writes=0,familySaves=0,failAvailability=false;
  const admin={from(table){const q={select(){return q;},eq(){return q;},in(){return q;},neq(){return q;},gte(){return q;},gt(){return q;},lt(){return q;},order(){return q;},limit(){return q;},range(){return q;},insert(){writes++;return q;},async maybeSingle(){return {data:table==='open_play_reservation_slots'?slot:null,error:null};},then(resolve){resolve({data:table==='open_play_reservation_slots'?[slot]:[],error:null});}};return q;}};
- const mocks={ '@/lib/open-play-quote':{refreshOpenPlayQuote:async(_db,row)=>row},
+ const mocks={ '@/lib/batched-query':loadModule('src/lib/batched-query.ts'), '@/lib/open-play-quote':{refreshOpenPlayQuote:async(_db,row)=>row},
   '@/lib/private-party-open-play':{...availability,readPrivatePartyDays:async()=>{if(failAvailability)throw Error('Unable to verify private-party availability.');return blocks;}},
   '@/lib/party-config':config,'@/lib/open-play-reservations':loadModule('src/lib/open-play-reservations.ts'),
   'next/server':{NextResponse:{json:Response.json}},'@vercel/functions':{},'@/lib/admin-notifications':{},'@/lib/open-play-confirmation':{},'@/lib/logger':{},
@@ -193,4 +193,22 @@ test('January 3 only closes at 10:30am with 9am consent, blocks 10–1 arrivals 
  assert.equal(availability.overlapsPrivateParty(slot(13),days),false);
  assert.equal(availability.privatePartyClosingToConfirm(slot(14),days),iso(date,16));
  assert.equal(availability.privatePartyWindow(iso('2027-01-10',10)).starts_at,iso('2027-01-10',11));
+});
+
+
+test('February 27 private party closes morning play at 10:30 and reopens at 2 after the 1:30 party end', () => {
+ const date='2027-02-27';
+ const block=availability.privatePartyWindow(config.toPartyDateTimeIso(date,10,30));
+ assert.equal(block.starts_at,config.toPartyDateTimeIso(date,10,30));
+ assert.equal(block.arrival_cutoff,iso(date,10));
+ assert.equal(block.ends_at,iso(date,14));
+ assert.equal(block.reopens_at,iso(date,14));
+ const slot=hour=>({starts_at:iso(date,hour),ends_at:iso(date,hour+1)});
+ assert.equal(availability.overlapsPrivateParty(slot(9),[block]),false);
+ assert.equal(availability.privatePartyClosingToConfirm(slot(9),[block]),block.starts_at);
+ for(const hour of [10,11,12,13]) assert.equal(availability.overlapsPrivateParty(slot(hour),[block]),true);
+ for(const hour of [14,15,16]) assert.equal(availability.overlapsPrivateParty(slot(hour),[block]),false);
+ const other=availability.privatePartyWindow(iso('2027-02-28',10));
+ assert.equal(other.starts_at,iso('2027-02-28',11));
+ assert.equal(other.reopens_at,iso('2027-02-28',13));
 });
