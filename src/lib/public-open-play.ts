@@ -33,7 +33,7 @@ export async function loadPublicOpenPlaySlots(admin: SupabaseClient): Promise<Pu
     const morningBlock = privateDays.find(day => day.morning && day.date === dayFormatter.format(new Date(slot.starts_at)));
     const blocked = overlapsPrivateParty(slot, privateDay ? [privateDay] : []);
     const morningClosingLabel = morningBlock ? new Date(morningBlock.starts_at).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' }) : '';
-    const notice = getOpenPlayBookingNotice(slot.notes) || (morningBlock ? `Morning private party: Open Play arrivals are 9–10 AM only, up to 10 children. All Open Play guests must leave by ${morningClosingLabel}. Does this shorter visit work for your family? ${morningBlock.reopens_at ? 'Open Play resumes at 1 PM.' : 'No afternoon Open Play on this date.'}` : null);
+    const notice = getOpenPlayBookingNotice(slot.notes) || (morningBlock ? `Morning private party: Open Play arrivals are 9–10 AM only, up to 10 children. All Open Play guests must leave by ${morningClosingLabel}. Does this shorter visit work for your family? ${morningBlock.reopens_at ? `Open Play resumes at ${new Date(morningBlock.reopens_at).toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' })}.` : 'No afternoon Open Play on this date.'}` : null);
     return { id: slot.id, starts_at: slot.starts_at, ends_at: slot.ends_at, remaining_children: remaining, capacity_children: slot.capacity_children,
       has_shared_party: slot.party_base_capacity_children != null,
       ...(notice ? { booking_notice: notice } : {}),
